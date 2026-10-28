@@ -58,7 +58,7 @@ func usage() error {
 
 commands:
   init      initialize the database
-  fetch     load relationships from vulcanus (nauvis, ROR, retractionwatch, openfunderregistry) and fulgora
+  fetch     load relationships from vulcanus (nauvis, ROR, retractionwatch) and fulgora
   serve     start the HTTP server (GET /croid/{croid})
 `)
 	return nil

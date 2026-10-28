@@ -20,7 +20,6 @@ type NauvisItemMatches struct {
 	rorFunder  bool
 	rorAffil   bool
 	retraction bool
-	ofrFunder  bool
 }
 
 // Run reads matching data from the DuckDB at vulcanusDBPath and the Fulgora
@@ -29,7 +28,7 @@ type NauvisItemMatches struct {
 // fulgora dataset croid, relationship kind) triplet.
 //
 // The four relationship kinds are:
-//   - "is-funded-by"   — nauvis item funded by ROR or openfunderregistry dataset via funder matching
+//   - "is-funded-by"   — nauvis item funded by ROR dataset via funder matching
 //   - "ror_affiliation" — nauvis item linked to the ROR dataset via affiliation matching
 //   - "is-retracted-by" — nauvis item retracted by the Fulgora retraction dataset
 //
@@ -67,7 +66,6 @@ func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *
 
 	rorCroid := fulgoraCroids["ror"]
 	retrCroid := fulgoraCroids["retractionwatch"]
-	ofrCroid := fulgoraCroids["openfunderregistry"]
 
 	// Collect matching triplets: nauvis DOI → relationship kinds.
 	nauvisItemMatchesMap := make(map[string]*NauvisItemMatches)
@@ -90,13 +88,6 @@ func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *
 	if retrCroid != "" {
 		if err := collectRetractionMatches(ctx, vulcanusDB, nauvisCroids, nauvisItemMatchesMap); err != nil {
 			return fmt.Errorf("collect retraction matches: %w", err)
-		}
-	}
-
-	// Open funder registry matches.
-	if ofrCroid != "" {
-		if err := collectOFRMatches(ctx, vulcanusDB, nauvisCroids, nauvisItemMatchesMap); err != nil {
-			return fmt.Errorf("collect OFR matches: %w", err)
 		}
 	}
 
@@ -146,22 +137,6 @@ func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *
 			ins, skip, err = insertIfNew(ctx, nexusStore, retrCroid, croid, "retracts")
 			if err != nil {
 				return fmt.Errorf("insert retracts %s: %w", croid, err)
-			}
-			totalInserted += ins
-			totalSkipped += skip
-		}
-
-		if m.ofrFunder {
-			ins, skip, err := insertIfNew(ctx, nexusStore, croid, ofrCroid, "is-funded-by")
-			if err != nil {
-				return fmt.Errorf("insert is-funded-by %s: %w", croid, err)
-			}
-			totalInserted += ins
-			totalSkipped += skip
-
-			ins, skip, err = insertIfNew(ctx, nexusStore, ofrCroid, croid, "funds")
-			if err != nil {
-				return fmt.Errorf("insert funds %s: %w", croid, err)
 			}
 			totalInserted += ins
 			totalSkipped += skip
@@ -291,31 +266,6 @@ func collectRetractionMatches(ctx context.Context, db *sql.DB, nauvisCroids map[
 				out[normalizedDoi] = &NauvisItemMatches{}
 			}
 			out[normalizedDoi].retraction = true
-		}
-	}
-	return rows.Err()
-}
-
-// collectOFRMatches finds all nauvis item DOIs that have openfunderregistry matches
-// and records them in out.
-func collectOFRMatches(ctx context.Context, db *sql.DB, nauvisCroids map[string]string, out map[string]*NauvisItemMatches) error {
-	rows, err := db.QueryContext(ctx, `SELECT DISTINCT nauvis_item_doi FROM ofr_matches`)
-	if err != nil {
-		return fmt.Errorf("query ofr_matches: %w", err)
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var doi string
-		if err := rows.Scan(&doi); err != nil {
-			return fmt.Errorf("scan ofr row: %w", err)
-		}
-		normalizedDoi := pid.Normalize(doi)
-		if _, ok := nauvisCroids[normalizedDoi]; ok {
-			if out[normalizedDoi] == nil {
-				out[normalizedDoi] = &NauvisItemMatches{}
-			}
-			out[normalizedDoi].ofrFunder = true
 		}
 	}
 	return rows.Err()

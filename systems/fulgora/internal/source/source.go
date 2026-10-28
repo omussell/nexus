@@ -62,8 +62,7 @@
 //     file in the same package that exercises CheckLatest and Process with
 //     httptest or inline fixtures.
 //
-// See internal/source/ror/, internal/source/retractionwatch/, and
-// internal/source/openfunderregistry/ for complete examples.
+// See internal/source/ror/ and internal/source/retractionwatch/ for complete examples.
 package source
 
 import (
@@ -88,7 +87,7 @@ type Latest struct {
 	Filename string
 }
 
-// Source is a third-party dataset: ROR, Retraction Watch, Open Funder Registry, etc.
+// Source is a third-party dataset: ROR, Retraction Watch, etc.
 // Each source is implemented in its own package under internal/source/<name>
 // and registered in the sources package.
 type Source interface {

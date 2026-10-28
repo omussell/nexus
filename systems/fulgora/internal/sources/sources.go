@@ -23,15 +23,13 @@ import (
 	"sort"
 
 	"github.com/nexus/fulgora/internal/source"
-	"github.com/nexus/fulgora/internal/source/openfunderregistry"
 	"github.com/nexus/fulgora/internal/source/retractionwatch"
 	"github.com/nexus/fulgora/internal/source/ror"
 )
 
 var registry = map[string]func() source.Source{
-	"openfunderregistry": func() source.Source { return openfunderregistry.New() },
-	"ror":                func() source.Source { return ror.New() },
-	"retractionwatch":    func() source.Source { return retractionwatch.New() },
+	"ror":             func() source.Source { return ror.New() },
+	"retractionwatch": func() source.Source { return retractionwatch.New() },
 }
 
 // All returns the names of every registered source, sorted alphabetically.
