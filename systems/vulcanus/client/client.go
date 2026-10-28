@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/duckdb/duckdb-go/v2"
+
+	"github.com/nexus/pid/pid"
 )
 
 // Client reads data from a vulcanus DuckDB database.  It holds an open
@@ -121,6 +123,7 @@ func (c *Client) NauvisByCroid(ctx context.Context, croid string) (NauvisRecord,
 // NauvisByDOI returns the nauvis record for a single DOI, or sql.ErrNoRows if
 // the DOI is not found.
 func (c *Client) NauvisByDOI(ctx context.Context, doi string) (NauvisRecord, error) {
+	doi = pid.Normalize(doi)
 	var rec NauvisRecord
 	var funderRaw, affilRaw string
 	err := c.db.QueryRowContext(ctx, `
@@ -301,6 +304,7 @@ func (c *Client) CountRetractions(ctx context.Context) (int, error) {
 // RetractionsByDOIs returns all retraction records matching any of the given
 // DOIs, and sql.ErrNoRows when none match.
 func (c *Client) RetractionsByDOI(ctx context.Context, doi string) ([]RetractionRecord, error) {
+	doi = pid.Normalize(doi)
 	rows, err := c.db.QueryContext(ctx, `
 		SELECT CAST(record AS VARCHAR), original_paper_doi, retraction_doi
 		FROM retractionwatch WHERE original_paper_doi = ?
@@ -471,6 +475,7 @@ func (c *Client) Count(ctx context.Context, table string) (int, error) {
 // --- Internal helpers ---
 
 func (c *Client) queryMatches(ctx context.Context, tableName, doi string) ([]RORMatch, error) {
+	doi = pid.Normalize(doi)
 	rows, err := c.db.QueryContext(ctx, `
 		SELECT paper_doi, name, ror_id, ror_name, confidence
 		FROM `+quoteIdent(tableName)+` WHERE paper_doi = ?

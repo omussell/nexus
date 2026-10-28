@@ -17,6 +17,7 @@ import (
 	"github.com/duckdb/duckdb-go/v2"
 	_ "modernc.org/sqlite" // registers the "sqlite" driver (pure Go).
 
+	"github.com/nexus/pid/pid"
 	"github.com/nexus/vulcanus/internal/fulgora"
 	"github.com/nexus/vulcanus/internal/nauvis"
 )
@@ -641,7 +642,7 @@ func ingestFileWithCroids(ctx context.Context, insert *sql.Stmt, path string, cr
 		if doiRaw, ok := raw["DOI"]; ok {
 			var doi string
 			if err := json.Unmarshal(doiRaw, &doi); err == nil && doi != "" {
-				if c, ok := croids[doi]; ok {
+				if c, ok := croids[pid.Normalize(doi)]; ok {
 					croid = c
 				}
 			}

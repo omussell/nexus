@@ -4,6 +4,7 @@ go 1.25.0
 
 require (
 	github.com/duckdb/duckdb-go/v2 v2.10506.0
+	github.com/nexus/pid v0.0.0-00010101000000-000000000000
 	modernc.org/sqlite v1.57.0
 )
 
@@ -38,3 +39,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 )
+
+replace github.com/nexus/pid => ../pid

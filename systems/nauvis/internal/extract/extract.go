@@ -17,6 +17,8 @@ import (
 
 	"github.com/parquet-go/parquet-go"
 	pq "github.com/nexus/nauvis/internal/parquet"
+
+	"github.com/nexus/pid/pid"
 )
 
 // Process decompresses inPath, validates the payload as one JSON value, and
@@ -67,7 +69,7 @@ func readDOI(item json.RawMessage) string {
 	if err := json.Unmarshal(item, &d); err != nil {
 		return ""
 	}
-	return d.DOI
+	return pid.Normalize(d.DOI)
 }
 
 // Files returns an ordered list of every input file in dir. A file qualifies

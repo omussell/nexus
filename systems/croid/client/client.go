@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"github.com/nexus/pid/pid"
 )
 
 // Client wraps HTTP communication with a CROID service.
@@ -42,6 +44,7 @@ type MintResponse struct {
 // CROID string. It is idempotent: requesting the same (cro_type, cro_value,
 // system) triple twice returns the same CROID.
 func (c *Client) Mint(ctx context.Context, doi string) (string, error) {
+	doi = pid.Normalize(doi)
 	return c.MintWith(ctx, "DOI", doi)
 }
 

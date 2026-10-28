@@ -15,6 +15,7 @@ require (
 	github.com/klauspost/compress v1.17.9 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
+	github.com/nexus/pid v0.0.0-00010101000000-000000000000 // indirect
 	github.com/parquet-go/bitpack v1.0.0 // indirect
 	github.com/parquet-go/jsonlite v1.0.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.21 // indirect
@@ -28,3 +29,5 @@ require (
 )
 
 replace github.com/nexus/croid => ../croid
+
+replace github.com/nexus/pid => ../pid

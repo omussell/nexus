@@ -5,6 +5,7 @@ go 1.25.0
 require (
 	github.com/adrg/strutil v0.3.1
 	github.com/duckdb/duckdb-go/v2 v2.10505.0
+	github.com/nexus/pid v0.0.0-00010101000000-000000000000
 	modernc.org/sqlite v1.29.6
 // ...see go.sum for transitive deps
 )
@@ -44,3 +45,5 @@ require (
 	modernc.org/strutil v1.2.0 // indirect
 	modernc.org/token v1.1.0 // indirect
 )
+
+replace github.com/nexus/pid => ../pid

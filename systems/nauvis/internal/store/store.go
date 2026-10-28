@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/nexus/nauvis/internal/db"
+
+	"github.com/nexus/pid/pid"
 )
 
 // Item is a DOI and the file it was found in.
@@ -62,6 +64,7 @@ func (s *Store) RecordMany(ctx context.Context, file string, dois []string) (dup
 		if doi == "" {
 			continue
 		}
+		doi = pid.Normalize(doi)
 		if _, gerr := q.GetItemByDOI(ctx, doi); gerr == nil {
 			dupes = append(dupes, Duplicate{Doi: doi, File: file})
 			continue
@@ -86,6 +89,7 @@ func (s *Store) RecordMany(ctx context.Context, file string, dois []string) (dup
 // GetByDOI returns the file a DOI was found in, or sql.ErrNoRows if it has not
 // been recorded.
 func (s *Store) GetByDOI(ctx context.Context, doi string) (Item, error) {
+	doi = pid.Normalize(doi)
 	it, err := s.querier.GetItemByDOI(ctx, doi)
 	if err != nil {
 		return Item{}, err
@@ -110,6 +114,7 @@ func (s *Store) Croids(ctx context.Context) (map[string]string, error) {
 
 // RecordCroid stores the CROID for a DOI.
 func (s *Store) RecordCroid(ctx context.Context, doi, croid string) error {
+	doi = pid.Normalize(doi)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)

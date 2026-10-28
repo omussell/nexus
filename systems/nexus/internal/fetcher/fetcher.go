@@ -11,6 +11,7 @@ import (
 
 	"github.com/duckdb/duckdb-go/v2"
 	"github.com/nexus/nexus/internal/store"
+	"github.com/nexus/pid/pid"
 	_ "modernc.org/sqlite"
 )
 
@@ -190,7 +191,7 @@ func queryNauvisCroids(ctx context.Context, db *sql.DB) (map[string]string, erro
 		if err := rows.Scan(&doi, &croid); err != nil {
 			return nil, fmt.Errorf("scan nauvis row: %w", err)
 		}
-		m[doi] = croid
+		m[pid.Normalize(doi)] = croid
 	}
 	return m, rows.Err()
 }
@@ -234,11 +235,12 @@ func collectRorFunderMatches(ctx context.Context, db *sql.DB, nauvisCroids map[s
 		if err := rows.Scan(&doi); err != nil {
 			return fmt.Errorf("scan ror_funder row: %w", err)
 		}
-		if _, ok := nauvisCroids[doi]; ok {
-			if out[doi] == nil {
-				out[doi] = &NauvisItemMatches{}
+		normalizedDoi := pid.Normalize(doi)
+		if _, ok := nauvisCroids[normalizedDoi]; ok {
+			if out[normalizedDoi] == nil {
+				out[normalizedDoi] = &NauvisItemMatches{}
 			}
-			out[doi].rorFunder = true
+			out[normalizedDoi].rorFunder = true
 		}
 	}
 	return rows.Err()
@@ -258,11 +260,12 @@ func collectRorAffilMatches(ctx context.Context, db *sql.DB, nauvisCroids map[st
 		if err := rows.Scan(&doi); err != nil {
 			return fmt.Errorf("scan ror_affil row: %w", err)
 		}
-		if _, ok := nauvisCroids[doi]; ok {
-			if out[doi] == nil {
-				out[doi] = &NauvisItemMatches{}
+		normalizedDoi := pid.Normalize(doi)
+		if _, ok := nauvisCroids[normalizedDoi]; ok {
+			if out[normalizedDoi] == nil {
+				out[normalizedDoi] = &NauvisItemMatches{}
 			}
-			out[doi].rorAffil = true
+			out[normalizedDoi].rorAffil = true
 		}
 	}
 	return rows.Err()
@@ -282,11 +285,12 @@ func collectRetractionMatches(ctx context.Context, db *sql.DB, nauvisCroids map[
 		if err := rows.Scan(&doi); err != nil {
 			return fmt.Errorf("scan retraction row: %w", err)
 		}
-		if _, ok := nauvisCroids[doi]; ok {
-			if out[doi] == nil {
-				out[doi] = &NauvisItemMatches{}
+		normalizedDoi := pid.Normalize(doi)
+		if _, ok := nauvisCroids[normalizedDoi]; ok {
+			if out[normalizedDoi] == nil {
+				out[normalizedDoi] = &NauvisItemMatches{}
 			}
-			out[doi].retraction = true
+			out[normalizedDoi].retraction = true
 		}
 	}
 	return rows.Err()
@@ -306,11 +310,12 @@ func collectOFRMatches(ctx context.Context, db *sql.DB, nauvisCroids map[string]
 		if err := rows.Scan(&doi); err != nil {
 			return fmt.Errorf("scan ofr row: %w", err)
 		}
-		if _, ok := nauvisCroids[doi]; ok {
-			if out[doi] == nil {
-				out[doi] = &NauvisItemMatches{}
+		normalizedDoi := pid.Normalize(doi)
+		if _, ok := nauvisCroids[normalizedDoi]; ok {
+			if out[normalizedDoi] == nil {
+				out[normalizedDoi] = &NauvisItemMatches{}
 			}
-			out[doi].ofrFunder = true
+			out[normalizedDoi].ofrFunder = true
 		}
 	}
 	return rows.Err()

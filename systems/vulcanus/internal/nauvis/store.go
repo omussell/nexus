@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"path/filepath"
 
+	"github.com/nexus/pid/pid"
 	_ "modernc.org/sqlite" // registers the "sqlite" driver (pure Go).
 )
 
@@ -62,6 +63,7 @@ func (s *Store) Nauvis() ([]Nauvis, error) {
 
 // ByDOI returns the file nauvis recorded a DOI in, or sql.ErrNoRows if unknown.
 func (s *Store) ByDOI(ctx context.Context, doi string) (string, error) {
+	doi = pid.Normalize(doi)
 	var file string
 	err := s.db.QueryRowContext(ctx, `SELECT file FROM nauvis WHERE doi = ?`, doi).Scan(&file)
 	return file, err
