@@ -18,7 +18,7 @@ func TestNormalize(t *testing.T) {
 		{"10.5555/AbC123", "10.5555/abc123"},
 		{"10.1/short", "10.1/short"},
 		{"10.80000/handle", "10.80000/handle"},
-		{"  10.5555/space  ", "  10.5555/space  "},
+		{"  10.5555/space  ", "10.5555/space"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
@@ -169,8 +169,11 @@ func TestExtract_SICI(t *testing.T) {
 	if !found {
 		t.Fatalf("Extract(%q) not found", input)
 	}
-	// Our extractor stops at '>' which is an end char, so we get a prefix.
-	// This is intentional — we extract as much as we can.
+	// Legacy SICI DOIs contain ';' which our extractor treats as a
+	// terminator, so we extract a prefix of the identifier. SICI DOIs are
+	// deprecated (no new ones are registered), so partial extraction of
+	// legacy values is an acceptable trade-off against correct handling of
+	// prose punctuation.
 	if got == "" {
 		t.Errorf("Extract(%q) returned empty", input)
 	}
@@ -412,5 +415,90 @@ func TestFalsehood8_URLComparison(t *testing.T) {
 		} else if normed != n {
 			t.Errorf("URL %d (%q) normalised to %q, expected %q", i, u, n, normed)
 		}
+	}
+}
+
+// NormalizeURL must error rather than return the whole URL when no DOI
+// follows a resolver prefix.
+func TestNormalizeURL_MissingDOI(t *testing.T) {
+	for _, in := range []string{
+		"https://doi.org/",
+		"https://doi.org/search?q=1",
+		"not a doi",
+	} {
+		if _, err := NormalizeURL(in); err == nil {
+			t.Errorf("NormalizeURL(%q) expected error", in)
+		}
+	}
+}
+
+// Percent-encoded characters are decoded when extracting from URLs
+// (Falsehood 8 — DOIs may contain characters that require URL encoding).
+func TestExtract_PercentEncoding(t *testing.T) {
+	tests := []struct{ input, want string }{
+		{"https://doi.org/10.5555/a%2Fb", "10.5555/a/b"},
+		{"https://dx.doi.org/10.5555/a%2Fb", "10.5555/a/b"},
+		{"https://hdl.handle.net/10.5555/a%3Ab", "10.5555/a:b"},
+	}
+	for _, tt := range tests {
+		got, found := Extract(tt.input)
+		if !found {
+			t.Errorf("Extract(%q) not found", tt.input)
+			continue
+		}
+		if got != tt.want {
+			t.Errorf("Extract(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+		norm, err := NormalizeURL(tt.input)
+		if err != nil {
+			t.Errorf("NormalizeURL(%q): %v", tt.input, err)
+			continue
+		}
+		if norm != tt.want {
+			t.Errorf("NormalizeURL(%q) = %q, want %q", tt.input, norm, tt.want)
+		}
+	}
+}
+
+// A query string terminates a DOI in text; '?' inside a DOI would be
+// percent-encoded, so it never appears raw.
+func TestExtract_QuestionMark(t *testing.T) {
+	got, found := Extract("see https://doi.org/10.5555/abc?ref=1 for more")
+	if !found {
+		t.Fatal("Extract not found")
+	}
+	if got != "10.5555/abc" {
+		t.Errorf("Extract = %q, want %q", got, "10.5555/abc")
+	}
+}
+
+// Angle brackets wrapping a DOI in prose are handled via trailing-strip
+// rather than by treating '<'/'>' as hard terminators.
+func TestExtract_AngleBrackets(t *testing.T) {
+	tests := []struct{ input, want string }{
+		{"See <10.5555/mno> for details", "10.5555/mno"},
+		{"<10.5555/angled>", "10.5555/angled"},
+		{"10.5555/angled>", "10.5555/angled"},
+	}
+	for _, tt := range tests {
+		got, found := Extract(tt.input)
+		if !found {
+			t.Errorf("Extract(%q) not found", tt.input)
+			continue
+		}
+		if got != tt.want {
+			t.Errorf("Extract(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}
+
+// Normalize trims surrounding whitespace so padded DOIs compare equal to
+// clean ones.
+func TestNormalize_Trim(t *testing.T) {
+	if got := Normalize("  10.5555/abc  "); got != "10.5555/abc" {
+		t.Errorf("Normalize = %q, want %q", got, "10.5555/abc")
+	}
+	if Normalize(" 10.5555/ABC ") != Normalize("10.5555/abc") {
+		t.Errorf("padded DOI should normalise equal to clean DOI")
 	}
 }

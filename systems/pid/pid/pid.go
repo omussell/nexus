@@ -6,7 +6,7 @@
 //
 // Key design decisions
 //
-//   - Normalize() lower-cases DOIs for comparison and storage (Falsehood 7).
+//   - Normalize() trims and lower-cases DOIs for comparison and storage (Falsehood 7).
 //   - Extract() pulls DOIs from URLs, text, and mixed input (Falsehoods 6, 8).
 //   - IsValid() gives a rough check without being too strict (Falsehood 13).
 //   - RenderURL() always uses https://doi.org/ (Falsehood 6).
@@ -33,10 +33,12 @@ import (
 // Normalisation
 // ---------------------------------------------------------------------------
 
-// Normalize returns the lower-case form of doi suitable for comparison and
-// storage.  DOIs are case-insensitive (Falsehood 7).
+// Normalize returns the trimmed, lower-case form of doi suitable for
+// comparison and storage.  DOIs are case-insensitive (Falsehood 7), and
+// surrounding whitespace is a data-entry artefact rather than part of the
+// identifier.
 func Normalize(doi string) string {
-	return strings.ToLower(doi)
+	return strings.ToLower(strings.TrimSpace(doi))
 }
 
 // NormalizeURL returns the logical DOI extracted and lower-cased from a
@@ -61,11 +63,16 @@ func NormalizeURL(rawURL string) (string, error) {
 	for _, prefix := range prefixes {
 		if strings.HasPrefix(normalized, prefix) {
 			remaining := strings.TrimPrefix(normalized, prefix)
+			// Percent-encoded characters are decoded so the logical DOI is
+			// recovered (Falsehood 8 — DOIs may contain characters that
+			// require URL encoding, e.g. %2F for "/").
+			if decoded, err := url.PathUnescape(remaining); err == nil {
+				remaining = decoded
+			}
 			if doi, ok := extractDOI(remaining); ok {
 				return doi, nil
 			}
-			// If extractDOI didn't find one, treat the whole remainder as DOI
-			return strings.TrimSpace(normalized), nil
+			return "", &urlParseError{rawURL, "no DOI found after resolver prefix"}
 		}
 	}
 
@@ -77,8 +84,11 @@ func NormalizeURL(rawURL string) (string, error) {
 		}
 	}
 
-	// Treat the whole string as a DOI
-	return strings.TrimSpace(normalized), nil
+	// Treat the whole string as a DOI if it looks like one.
+	if IsValid(normalized) {
+		return normalized, nil
+	}
+	return "", &urlParseError{rawURL, "not a DOI or DOI URL"}
 }
 
 // ---------------------------------------------------------------------------
@@ -129,7 +139,7 @@ func IsValidNormalized(doi string) bool {
 func Extract(input string) (string, bool) {
 	input = strings.TrimSpace(input)
 
-	// List of known resolver prefixes (ordered longest first for greedy match).
+	// List of known resolver prefixes.
 	prefixes := []string{
 		"https://doi.org/",
 		"http://doi.org/",
@@ -139,17 +149,17 @@ func Extract(input string) (string, bool) {
 		"http://dx.crossref.org/",
 		"https://hdl.handle.net/",
 		"http://hdl.handle.net/",
-		"http://shortdoi.org/",
 	}
 
 	// First, try stripping a known resolver prefix from the start.
 	for _, pfx := range prefixes {
 		if strings.HasPrefix(input, pfx) {
 			remaining := input[len(pfx):]
-			if doi, ok := extractDOI(remaining); ok {
-				return doi, true
+			// Percent-encoded characters are decoded so the logical DOI is
+			// recovered (Falsehood 8).
+			if decoded, err := url.PathUnescape(remaining); err == nil {
+				remaining = decoded
 			}
-			// If no DOI found after the prefix, try the remainder as-is.
 			if doi, ok := extractDOI(remaining); ok {
 				return doi, true
 			}
@@ -214,13 +224,16 @@ func extractDOI(s string) (string, bool) {
 // isDOIEndChar reports whether r terminates a DOI string.
 func isDOIEndChar(r rune) bool {
 	// These characters typically terminate a DOI in text or URLs.
-	// Deliberately NOT including '(', ')', or '.' — DOIs commonly
-	// contain them (e.g. 10.1016/0167-4838(94)00169-h).
+	// Deliberately NOT including '(', ')', '.', '<', '>', '%', or '#':
+	// DOIs commonly contain them (e.g. 10.1016/0167-4838(94)00169-h,
+	// legacy SICI DOIs, or a literal '%'). Trailing wrapping punctuation
+	// (')', ']', '>') is stripped by extractDOI instead, so angle
+	// brackets around a DOI in prose still work.
 	switch r {
 	case '\t', '\n', '\r',
-		'<', '>', '{', '}', '|',
+		'?', '{', '}', '|',
 		'"', '\'', ';',
-		'$', '%', '^', '&', '*',
+		'$', '^', '&', '*',
 		'~', '`', '\\',
 		'[', ']':
 		return true

@@ -476,8 +476,8 @@ func TestRealWorld_DOI_ShortPrefix(t *testing.T) {
 // Special test: DOI extracted from full resolver URL with mixed case.
 func TestRealWorld_DOI_FromResolverURL_MixedCase(t *testing.T) {
 	urls := []struct {
-		raw    string
-		host   string
+		raw  string
+		host string
 	}{
 		{"https://DOI.ORG/10.5555/ABC", "DOI.ORG"},
 		{"http://dx.doi.org/10.5555/ABC", "dx.doi.org"},
