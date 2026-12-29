@@ -34,7 +34,7 @@ is already recorded in the database is skipped rather than downloaded again.
   `fetch` can be re-run idempotently and downstream systems can identify the
   latest available data.
 * **CROID Minting:** Each newly collected dataset is assigned a unique CROID
-  (Content-Resolved Object ID) via the CROID service, enabling stable references
+  (Crossref Research Object ID) via the CROID service, enabling stable references
   to dataset versions regardless of upstream changes.
 * **Parquet Export:** After minting a CROID, Fulgora converts the standardized
   dataset into Parquet format for efficient downstream analytics. Each dataset
@@ -135,7 +135,7 @@ driver `modernc.org/sqlite`, WAL mode, single writer connection). Two tables
 
 * `datasets` — one row per collected version of a source: `source`, `version`,
   `collected_at`, `initial_input` path, `output` path, and `croid` (the
-  Content-Resolved Object ID minted by the CROID service, empty if not
+  Crossref Research Object ID minted by the CROID service, empty if not
   configured). `UNIQUE (source, version)` guarantees each version is recorded
   once.
 * `latest` — one row per source, pointing (via `dataset_id`) at the most recent

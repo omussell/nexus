@@ -49,7 +49,7 @@ the latest — is recorded in a SQLite database.
 ## Schema
 
 Three tables: `datasets` (one row per collected version, with a `croid` column
-for the minted Content-Resolved Object ID), `latest` (one row per source
+for the minted Crossref Research Object ID), `latest` (one row per source
 pointing at the newest `datasets` row), and `versions` (version tracking).
 See `internal/migrate/schema.sql`.
 
