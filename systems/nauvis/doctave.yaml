@@ -1,0 +1,9 @@
+title: NAUVIS
+colors:
+  main: "#2196F3"
+logo: assets/chart-tree.svg
+navigation:
+  - path: docs/index.md
+  - path: docs/how-it-works.md
+  - path: docs/http-server.md
+  - path: docs/crossref-work-schema.md

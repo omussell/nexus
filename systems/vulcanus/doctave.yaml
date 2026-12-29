@@ -1,0 +1,8 @@
+title: VULCANUS
+colors:
+  main: "#F44336"
+logo: assets/relation-zero-or-many-to-zero-or-many.svg
+navigation:
+  - path: docs/index.md
+  - path: docs/how-it-works.md
+  - path: docs/storage-optimization.md

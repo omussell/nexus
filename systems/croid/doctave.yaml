@@ -1,0 +1,6 @@
+title: CROID
+colors:
+  main: "#000000"
+logo: assets/identifier.svg
+navigation:
+  - path: docs/index.md

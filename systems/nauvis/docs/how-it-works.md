@@ -2,7 +2,7 @@
 
 This page explains how the Nauvis program operates, from input on disk to the
 SQLite database it maintains. It assumes you are reading it as companion to the
-[Overview](index.md); for "what Nauvis is see there.
+[Overview](/index.html); for "what Nauvis is see there.
 
 ## At a glance
 
@@ -179,7 +179,7 @@ go run . [-query "DOI"] [-in ./data] [-out ./out] [-db ./nauvis.db] [-jobs N]
   as a convenience for demos. Run it directly once the DB is populated
   (`./nauvis -query "10.1038/sci.repo01"`) or `go run . -query "<DOI>"`.
 - **serve** (`-serve [-host :8080]`): exposes the DOI lookup as an HTTP service;
-  see the [HTTP server](http-server.md) page.
+  see the [HTTP server](/http-server.html) page.
 
 To rebuild the query after schema changes:
 

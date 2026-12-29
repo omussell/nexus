@@ -1,0 +1,6 @@
+title: AQUILO
+colors:
+  main: "#03A9F4"
+logo: assets/chemical-weapon.svg
+navigation:
+  - path: docs/index.md

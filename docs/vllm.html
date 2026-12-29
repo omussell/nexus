@@ -1,0 +1,240 @@
+<!doctype html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+
+    <title>Vllm</title>
+    <meta name="description" content="Documentation for NEXUS">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
+        rel="stylesheet">
+
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798560804"
+        media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798560804"
+        media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798560804" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798560804"
+        media="screen" />
+
+    <script>
+        var DOCTAVE_TIMESTAMP = "1798560804";
+        var BASE_PATH = "/";
+        var color = localStorage.getItem('doctave-color')
+
+        if (color === 'dark') {
+            document.getElementsByTagName('html')[0].classList.remove('light');
+            document.getElementsByTagName('html')[0].classList.add('dark');
+        } else {
+            document.getElementsByTagName('html')[0].classList.remove('dark');
+            document.getElementsByTagName('html')[0].classList.add('light');
+        }
+    </script>
+
+    <link rel="icon" href="assets/xml.svg" type="image/svg+xml">
+<style>.dark .logo img { filter: invert(1); }</style>
+</head>
+
+<body>
+    <label for='menu-toggle-switch' class='menu-toggle-button'>
+        ☰
+    </label>
+    <input type="checkbox" id="menu-toggle-switch" value='0' />
+    <div class='page'>
+        <div class='header'>
+            <div class='logo'>
+                <a href=".">
+                    <img src="assets/xml.svg" alt='NEXUS logo'></img>
+                </a>
+                <h2 class='project-name'>
+                    <a href=".">
+                        NEXUS
+                    </a>
+                </h2>
+            </div>
+            <div class='search'>
+                <form id='search-form'>
+                    <input type='text' id='search-box' autocomplete="off" placeholder="Search..."></input>
+                    <span class='search-icon'>S</span>
+                    <ul id='search-results'></ul>
+                </form>
+            </div>
+            <div class='header-dummy-right'>
+            </div>
+        </div>
+        <div class='container'>
+            <div class='sidebar-left'>
+                <nav class='site-nav'>
+                    <ul>
+                            <li><a href=".">README</a></li>
+                    </ul>
+                    <span id='light-dark-mode-switch'>
+                        <svg xmlns="http://www.w3.org/2000/svg" id="dark-mode-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z" />
+                        </svg>
+                
+                        <svg xmlns="http://www.w3.org/2000/svg" id="light-mode-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" clip-rule="evenodd" />
+                        </svg>
+                    </span>
+                </nav>
+            </div>
+            <div class='doctave-content'>
+                <h1 id="vllm">VLLM</h1>
+<p>These all use the NVFP4 quant so that they should run faster on 2 x 5060 Ti 16GB GPUs which have Blackwell architecture.</p>
+<h2 id="nemotron-3.5-lightning-30b-a3b">Nemotron 3.5 Lightning 30b-a3b</h2>
+<pre><code>podman run --device nvidia.com/gpu=all \
+-v ~/models/nemotron:/root/nemotron \
+-p 8000:8000 \
+--ipc=host \
+docker.io/vllm/vllm-openai:latest \
+    /root/nemotron/ \
+    --served-model-name &quot;nemotron3.5:30b-a3b&quot; \
+    --tensor-parallel-size 2 \
+    --quantization nvfp4 \
+    --kv-cache-dtype fp8 \
+    --gpu-memory-utilization 0.90 \
+    --max-model-len 131072 \
+    --port 8000 \
+    --reasoning-parser nemotron_v3 \
+    --tool-call-parser qwen3_coder \
+    --moe-backend marlin \
+    --enable-auto-tool-choice
+</code></pre>
+<h2 id="gemma4-26b-a4b">Gemma4 26b-a4b</h2>
+<pre><code>podman run --device nvidia.com/gpu=all \
+-v ~/models/gemma426b:/root/gemma426b \
+-p 8000:8000 \
+--ipc=host \
+docker.io/vllm/vllm-openai:latest \
+    /root/gemma426b \
+    --tensor-parallel-size 2 \
+    --kv-cache-dtype fp8 \
+    --moe-backend marlin \
+    --max-model-len 131072 \
+    --gpu-memory-utilization 0.90 \
+    --port 8000 \
+    --reasoning-parser gemma4 \
+    --tool-call-parser gemma4 \
+    --default-chat-template-kwargs '{&quot;enable_thinking&quot;: true}' \
+    --enable-auto-tool-choice \
+    --served-model-name &quot;gemma4:26b-a4b&quot; \
+    --language-model-only
+</code></pre>
+<h2 id="qwen3.6-35b-a3b">Qwen3.6 35b-a3b</h2>
+<pre><code>podman run --device nvidia.com/gpu=all \
+-v ~/models/qwen36:/root/qwen36 \
+-p 8000:8000 \
+--ipc=host \
+docker.io/vllm/vllm-openai:latest \
+    /root/qwen36 \
+    --tensor-parallel-size 2 \
+    --kv-cache-dtype fp8 \
+    --max-model-len 131072 \
+    --gpu-memory-utilization 0.90 \
+    --port 8000 \
+    --reasoning-parser qwen3 \
+    --tool-call-parser qwen3_coder \
+    --enable-auto-tool-choice \
+    --served-model-name &quot;qwen3.6:35b-a3b&quot; \
+    --moe-backend marlin \
+    --max-num-seqs 8 \
+    --max-num-batched-tokens 8192 \
+    --enable-chunked-prefill \
+    --enable-prefix-caching \
+    --language-model-only
+</code></pre>
+<h2 id="qwen-3.8-27b">Qwen 3.8 27b</h2>
+<pre><code>podman run --device nvidia.com/gpu=all \
+-v ~/models/qwen38:/root/qwen38 \
+-p 8000:8000 \
+--ipc=host \
+docker.io/vllm/vllm-openai:latest \
+    /root/qwen38 \
+    --tensor-parallel-size 2 \
+    --kv-cache-dtype fp8_e4m3 \
+    --max-model-len 131072 \
+    --gpu-memory-utilization 0.90 \
+    --enable-chunked-prefill \
+    --max-num-batched-tokens 8192 \
+    --enable-prefix-caching \
+    --max-num-seqs 4 \
+    --port 8000 \
+    --reasoning-parser qwen3 \
+    --tool-call-parser qwen3_coder \
+    --enable-auto-tool-choice \
+    --served-model-name &quot;qwen3.8:27b&quot; \
+    --language-model-only
+</code></pre>
+
+            </div>
+            <div class='sidebar-right'>
+                <div class='page-nav' id='page-nav'>
+                    <p class='page-nav-header'>On this page</p>
+                    <ul>
+                        <li class='page-nav-level-1'>
+                            <a href='#vllm'>VLLM</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#nemotron-3.5-lightning-30b-a3b'>Nemotron 3.5 Lightning 30b-a3b</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#gemma4-26b-a4b'>Gemma4 26b-a4b</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#qwen3.6-35b-a3b'>Qwen3.6 35b-a3b</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#qwen-3.8-27b'>Qwen 3.8 27b</a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            <div class='wave-container'>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320">
+                    <path fill-opacity="0.35"
+                        d="M0,192L60,213.3C120,235,240,277,360,277.3C480,277,600,235,720,192C840,149,960,107,1080,122.7C1200,139,1320,213,1380,250.7L1440,288L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                    <path fill-opacity="0.5"
+                        d="M0,160L60,181.3C120,203,240,245,360,229.3C480,213,600,139,720,138.7C840,139,960,213,1080,229.3C1200,245,1320,203,1380,181.3L1440,160L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                    <path fill-opacity="0.2"
+                        d="M0,224L60,197.3C120,171,240,117,360,117.3C480,117,600,171,720,186.7C840,203,960,181,1080,186.7C1200,192,1320,224,1380,240L1440,256L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                </svg>
+                <p>Powered by <a href='https://cli.doctave.com' target='_blank'>Doctave</a></p>
+            </div>
+        </div>
+    </div>
+    <script type="text/javascript" src="assets/katex.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798560804"></script>
+
+    <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
+
+    <script>
+        // Don't reset scrolling on livereload
+        window.addEventListener('scroll', function () {
+            localStorage.setItem('doctave-scrollPosition', window.scrollY);
+
+            dragRightMenu();
+        }, false);
+
+        window.addEventListener('load', function () {
+            if (localStorage.getItem('doctave-scrollPosition') !== null)
+                window.scrollTo(0, localStorage.getItem('doctave-scrollPosition'));
+
+            document.getElementById('menu-toggle-switch').addEventListener('change', function (e) {
+                disableScrollifMenuOpen();
+            });
+        }, false);
+    </script>
+</body>
+
+</html>

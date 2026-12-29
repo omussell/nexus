@@ -1,0 +1,332 @@
+<!doctype html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+
+    <title>Crossref-work-schema</title>
+    <meta name="description" content="Documentation for NAUVIS">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
+        rel="stylesheet">
+
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798560804"
+        media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798560804"
+        media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798560804" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798560804"
+        media="screen" />
+
+    <script>
+        var DOCTAVE_TIMESTAMP = "1798560804";
+        var BASE_PATH = "/";
+        var color = localStorage.getItem('doctave-color')
+
+        if (color === 'dark') {
+            document.getElementsByTagName('html')[0].classList.remove('light');
+            document.getElementsByTagName('html')[0].classList.add('dark');
+        } else {
+            document.getElementsByTagName('html')[0].classList.remove('dark');
+            document.getElementsByTagName('html')[0].classList.add('light');
+        }
+    </script>
+
+    <link rel="icon" href="assets/xml.svg" type="image/svg+xml">
+<style>.dark .logo img { filter: invert(1); }</style>
+</head>
+
+<body>
+    <label for='menu-toggle-switch' class='menu-toggle-button'>
+        ☰
+    </label>
+    <input type="checkbox" id="menu-toggle-switch" value='0' />
+    <div class='page'>
+        <div class='header'>
+            <div class='logo'>
+                <a href=".">
+                    <img src="assets/chart-tree.svg" alt='NAUVIS logo'></img>
+                </a>
+                <h2 class='project-name'>
+                    <a href=".">
+                        NAUVIS
+                    </a>
+                </h2>
+            </div>
+            <div class='search'>
+                <form id='search-form'>
+                    <input type='text' id='search-box' autocomplete="off" placeholder="Search..."></input>
+                    <span class='search-icon'>S</span>
+                    <ul id='search-results'></ul>
+                </form>
+            </div>
+            <div class='header-dummy-right'>
+            </div>
+        </div>
+        <div class='container'>
+            <div class='sidebar-left'>
+                <nav class='site-nav'>
+                    <ul>
+                            <li><a href=".">README</a></li>
+                            <li><a href="how-it-works.html">How-it-works</a></li>
+                            <li><a href="http-server.html">Http-server</a></li>
+                            <li><a class="active" href="crossref-work-schema.html">Crossref-work-schema</a></li>
+                    </ul>
+                    <span id='light-dark-mode-switch'>
+                        <svg xmlns="http://www.w3.org/2000/svg" id="dark-mode-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z" />
+                        </svg>
+                
+                        <svg xmlns="http://www.w3.org/2000/svg" id="light-mode-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" clip-rule="evenodd" />
+                        </svg>
+                    </span>
+                </nav>
+            </div>
+            <div class='doctave-content'>
+                <h1 id="crossref-work-schema">Crossref Work Schema</h1>
+<p>Nauvis ingests Crossref &quot;work&quot; records. The JSON that appears in <code>out/</code> and the
+raw <code>data/*.json.gz</code> downloads are all produced by <code>api.crossref.org</code>, and each
+record is a <strong>subset</strong> of the full Crossref deposit XML described by the
+<code>crossref5.5.0</code> XSD. This schema validates that JSON shape (not the deposit
+XML), so the XSD is used only as a reference for field names and vocabulary,
+never as a 1:1 template.</p>
+<p>Two files live in <code>systems/nauvis/schemas/</code>:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>crossref-work.schema.json</code></td>
+<td>JSON Schema (draft 2020-12) for a single Crossref work</td>
+</tr>
+<tr>
+<td><code>validate.py</code></td>
+<td>Small CLI that validates one or more data files against the schema</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-it-models">What it models</h2>
+<ul>
+<li><strong>Root is one work object.</strong> It is applied to a single JSON object. For a
+JSONL dump (each line is one work) it is applied once per line.</li>
+<li><strong>Draft 2020-12.</strong></li>
+<li><strong>Permissive by design.</strong> Fields Crossref controls tightly (dates,
+<code>content-domain</code>, <code>resource</code>, <code>issn-type</code>, <code>author</code>, <code>license</code>, <code>link</code>,
+<code>funder</code>, …) are closed objects with <code>additionalProperties: false</code>. Fields
+that publishers populate themselves (<code>reference</code>, <code>assertion</code>, <code>relation</code>,
+<code>institution</code>, <code>event</code>) allow extra properties so new publisher-specific keys
+do not break validation.</li>
+</ul>
+<h2 id="running-the-validator">Running the validator</h2>
+<p>From the <code>schemas/</code> directory:</p>
+<pre><code>cd systems/nauvis/schemas
+uv run --with &quot;jsonschema&gt;=4&quot; python validate.py crossref-work.schema.json ../out/*.json ../10.json
+</code></pre>
+<p><code>jsonschema</code> is not a project dependency, so it is pulled in on the fly with
+<code>uv run --with &quot;jsonschema&gt;=4&quot;</code>. Pass the schema as the first argument
+explicitly so it is never confused with a data file.</p>
+<p>Validate the raw gzipped API envelopes too:</p>
+<pre><code>uv run --with &quot;jsonschema&gt;=4&quot; python validate.py crossref-work.schema.json ../data/*.json.gz
+</code></pre>
+<h3 id="what-it-accepts">What it accepts</h3>
+<p><code>validate.py</code> handles the three shapes that appear in this repo:</p>
+<table>
+<thead>
+<tr>
+<th>Shape</th>
+<th>Example</th>
+<th>Handling</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>JSONL (one work per line)</td>
+<td><code>out/*.json</code></td>
+<td>each top-level object validated</td>
+</tr>
+<tr>
+<td>Single work object</td>
+<td><code>10.json</code></td>
+<td>the object validated</td>
+</tr>
+<tr>
+<td>API response envelope</td>
+<td><code>data/*.json.gz</code></td>
+<td>every object in <code>items[]</code> validated</td>
+</tr>
+</tbody>
+</table>
+<p><code>.gz</code> files are decompressed automatically.</p>
+<h3 id="exit-code-and-output">Exit code and output</h3>
+<ul>
+<li><code>0</code> — every work validated.</li>
+<li><code>1</code> — one or more works failed.</li>
+<li><code>2</code> — no data files were given.</li>
+</ul>
+<p>On failure it prints up to 25 sample errors, then a per-file count, and a
+histogram of failure signatures (<code>&lt;path-tail&gt; :: &lt;validator&gt;</code>) so recurring
+problems are easy to spot:</p>
+<pre><code>[../out/9.json] 5000 works, 1 failed
+[../10.json] 1 works, 0 failed
+
+TOTAL 55001 works, 1 failed
+
+== error categories (path :: validator) ==
+       1  0/DOI :: pattern
+</code></pre>
+<h2 id="what-it-validates">What it validates</h2>
+<ul>
+<li><code>systems/nauvis/out/0.json</code> … <code>10.json</code> — 5,000 works each (JSONL).</li>
+<li><code>systems/nauvis/10.json</code> — a single pretty-printed work.</li>
+<li><code>systems/nauvis/data/*.json.gz</code> — the raw <code>{&quot;items&quot;: [...]}</code> API responses.</li>
+</ul>
+<p>Across all of them the schema currently reports <strong>0 failures</strong> (110,001 work
+objects total).</p>
+<h2 id="schema-structure">Schema structure</h2>
+<h3 id="required-top-level-fields">Required top-level fields</h3>
+<p>A work must contain these 15 fields:</p>
+<p><code>DOI</code>, <code>URL</code>, <code>content-domain</code>, <code>created</code>, <code>deposited</code>, <code>indexed</code>,
+<code>is-referenced-by-count</code>, <code>issued</code>, <code>prefix</code>, <code>reference-count</code>,
+<code>references-count</code>, <code>resource</code>, <code>score</code>, <code>source</code>, <code>type</code></p>
+<p>Everything else is optional. The root object is closed, so a work must not
+contain keys other than the ones declared in <code>properties</code>.</p>
+<h3 id="dates">Dates</h3>
+<p>All date fields (<code>created</code>, <code>issued</code>, <code>published</code>, <code>accepted</code>, …) use the
+Crossref date object <code>{ date-parts, date-time?, timestamp? }</code>. <code>date-parts</code> is
+an array of arrays of <strong>integer-or-null</strong> (Crossref uses <code>null</code> for a missing
+month or day, e.g. <code>[[2024, null]]</code>), with 1–3 parts per row.</p>
+<h3 id="enforced-vocabulary">Enforced vocabulary</h3>
+<ul>
+<li><code>type</code> — enum of 22 values (<code>book</code>, <code>journal-article</code>, <code>report</code>, <code>dataset</code>, …).</li>
+<li><code>issn-type.type</code> / <code>isbn-type.type</code> — <code>print</code> | <code>electronic</code>.</li>
+<li><code>author.sequence</code> / <code>editor.sequence</code> — <code>first</code> | <code>additional</code>.</li>
+<li><code>DOI</code> — pattern <code>^10\.[0-9]{4,}/.+$</code>.</li>
+<li><code>ISSN</code> (top-level) and <code>issn-type.value</code> — pattern <code>^[0-9]{4}-[0-9]{3}[0-9Xx]$</code>.</li>
+</ul>
+<h3 id="reusable-definitions-(-$defs-)">Reusable definitions (<code>$defs</code>)</h3>
+<p><code>dateObj</code>, <code>contentDomain</code>, <code>resourceLink</code>, <code>resource</code>, <code>journalIssue</code>,
+<code>issnType</code>, <code>isbnType</code>, <code>idRef</code>, <code>affiliation</code>, <code>person</code>, <code>author</code>,
+<code>institution</code>, <code>license</code>, <code>link</code>, <code>reference</code>, <code>assertionGroup</code>, <code>assertion</code>,
+<code>funderId</code>, <code>funderAward</code>, <code>funder</code>, <code>updateTo</code>, <code>relationItem</code>, <code>relation</code>,
+<code>eventLocation</code>, <code>event</code></p>
+<h3 id="fields-modelled-to-match-the-real-api-data">Fields modelled to match the real API data</h3>
+<p>A few shapes differ from intuition and are handled to match what
+<code>api.crossref.org</code> actually returns:</p>
+<ul>
+<li><code>reference[].issn-type</code> / <code>reference[].isbn-type</code> are <strong>strings</strong>, not the
+array-of-objects used at the top level.</li>
+<li><code>relation</code> items use <code>asserted-by</code> (and require only <code>id</code> + <code>id-type</code>).</li>
+<li><code>funder[].award[]</code> items may be a plain string (an award number) or an
+object with <code>award-number</code> / <code>award-uri</code>.</li>
+<li><code>event.location</code> may be a string or an object.</li>
+<li>Affiliation sub-fields (<code>place</code>, <code>department</code>, <code>acronym</code>) may be a string or
+an array, and <code>affiliation.id</code> may be a string or an array of
+<code>{id, id-type, asserted-by}</code> objects.</li>
+</ul>
+<h2 id="design-notes">Design notes</h2>
+<p>The schema favours catching genuine structural errors over rejecting valid
+publisher data. Closed objects are used where Crossref itself guarantees a
+fixed shape; permissive objects are used where the content is effectively
+free-form and defined by the publisher. If the API adds a new top-level field,
+the closed root will flag it — that is intentional, so the schema is kept in
+sync with the data.</p>
+
+            </div>
+            <div class='sidebar-right'>
+                <div class='page-nav' id='page-nav'>
+                    <p class='page-nav-header'>On this page</p>
+                    <ul>
+                        <li class='page-nav-level-1'>
+                            <a href='#crossref-work-schema'>Crossref Work Schema</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#what-it-models'>What it models</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#running-the-validator'>Running the validator</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#what-it-accepts'>What it accepts</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#exit-code-and-output'>Exit code and output</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#what-it-validates'>What it validates</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#schema-structure'>Schema structure</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#required-top-level-fields'>Required top-level fields</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#dates'>Dates</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#enforced-vocabulary'>Enforced vocabulary</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#reusable-definitions-(-$defs-)'>Reusable definitions ($defs)</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#fields-modelled-to-match-the-real-api-data'>Fields modelled to match the real API data</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#design-notes'>Design notes</a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            <div class='wave-container'>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320">
+                    <path fill-opacity="0.35"
+                        d="M0,192L60,213.3C120,235,240,277,360,277.3C480,277,600,235,720,192C840,149,960,107,1080,122.7C1200,139,1320,213,1380,250.7L1440,288L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                    <path fill-opacity="0.5"
+                        d="M0,160L60,181.3C120,203,240,245,360,229.3C480,213,600,139,720,138.7C840,139,960,213,1080,229.3C1200,245,1320,203,1380,181.3L1440,160L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                    <path fill-opacity="0.2"
+                        d="M0,224L60,197.3C120,171,240,117,360,117.3C480,117,600,171,720,186.7C840,203,960,181,1080,186.7C1200,192,1320,224,1380,240L1440,256L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                </svg>
+                <p>Powered by <a href='https://cli.doctave.com' target='_blank'>Doctave</a></p>
+            </div>
+        </div>
+    </div>
+    <script type="text/javascript" src="assets/katex.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798560804"></script>
+
+    <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
+
+    <script>
+        // Don't reset scrolling on livereload
+        window.addEventListener('scroll', function () {
+            localStorage.setItem('doctave-scrollPosition', window.scrollY);
+
+            dragRightMenu();
+        }, false);
+
+        window.addEventListener('load', function () {
+            if (localStorage.getItem('doctave-scrollPosition') !== null)
+                window.scrollTo(0, localStorage.getItem('doctave-scrollPosition'));
+
+            document.getElementById('menu-toggle-switch').addEventListener('change', function (e) {
+                disableScrollifMenuOpen();
+            });
+        }, false);
+    </script>
+</body>
+
+</html>

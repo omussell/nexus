@@ -1,0 +1,6 @@
+title: POMUS
+colors:
+  main: "#009688"
+logo: assets/fit-to-screen.svg
+navigation:
+  - path: docs/index.md

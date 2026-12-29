@@ -1,0 +1,7 @@
+title: NEXUS
+docs_dir: documentation
+colors:
+  main: "#9E9E9E"
+logo: assets/xml.svg
+navigation:
+  - path: documentation/index.md

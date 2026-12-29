@@ -72,7 +72,7 @@ vulcanus: ROR matching complete
 
 ## How it works
 
-See [How Vulcanus Works](how-it-works.md) for a detailed explanation of the ingestion flow, DuckDB tables, and views.
+See [How Vulcanus Works](/how-it-works.html) for a detailed explanation of the ingestion flow, DuckDB tables, and views.
 
 ## Deployment
 

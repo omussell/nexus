@@ -1,0 +1,315 @@
+<!doctype html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+
+    <title>Storage-optimization</title>
+    <meta name="description" content="Documentation for VULCANUS">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
+        rel="stylesheet">
+
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798560804"
+        media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798560804"
+        media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798560804" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798560804"
+        media="screen" />
+
+    <script>
+        var DOCTAVE_TIMESTAMP = "1798560804";
+        var BASE_PATH = "/";
+        var color = localStorage.getItem('doctave-color')
+
+        if (color === 'dark') {
+            document.getElementsByTagName('html')[0].classList.remove('light');
+            document.getElementsByTagName('html')[0].classList.add('dark');
+        } else {
+            document.getElementsByTagName('html')[0].classList.remove('dark');
+            document.getElementsByTagName('html')[0].classList.add('light');
+        }
+    </script>
+
+    <link rel="icon" href="assets/xml.svg" type="image/svg+xml">
+<style>.dark .logo img { filter: invert(1); }</style>
+</head>
+
+<body>
+    <label for='menu-toggle-switch' class='menu-toggle-button'>
+        ☰
+    </label>
+    <input type="checkbox" id="menu-toggle-switch" value='0' />
+    <div class='page'>
+        <div class='header'>
+            <div class='logo'>
+                <a href=".">
+                    <img src="assets/relation-zero-or-many-to-zero-or-many.svg" alt='VULCANUS logo'></img>
+                </a>
+                <h2 class='project-name'>
+                    <a href=".">
+                        VULCANUS
+                    </a>
+                </h2>
+            </div>
+            <div class='search'>
+                <form id='search-form'>
+                    <input type='text' id='search-box' autocomplete="off" placeholder="Search..."></input>
+                    <span class='search-icon'>S</span>
+                    <ul id='search-results'></ul>
+                </form>
+            </div>
+            <div class='header-dummy-right'>
+            </div>
+        </div>
+        <div class='container'>
+            <div class='sidebar-left'>
+                <nav class='site-nav'>
+                    <ul>
+                            <li><a href=".">README</a></li>
+                            <li><a href="how-it-works.html">How-it-works</a></li>
+                            <li><a class="active" href="storage-optimization.html">Storage-optimization</a></li>
+                    </ul>
+                    <span id='light-dark-mode-switch'>
+                        <svg xmlns="http://www.w3.org/2000/svg" id="dark-mode-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z" />
+                        </svg>
+                
+                        <svg xmlns="http://www.w3.org/2000/svg" id="light-mode-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" clip-rule="evenodd" />
+                        </svg>
+                    </span>
+                </nav>
+            </div>
+            <div class='doctave-content'>
+                <h1 id="vulcanus-storage-design">Vulcanus Storage Design</h1>
+<blockquote>
+<p>This page originally described a planned optimization. The plan has been
+implemented; this version documents the storage layout as it stands.</p>
+</blockquote>
+<h2 id="why-denormalized-columns">Why denormalized columns</h2>
+<p>All data (nauvis/Crossref works, ROR organizations, Retraction Watch records)
+lands verbatim in a <code>record JSON</code> column. Queries that match or join on
+JSON-extracted fields are slow: no predicate pushdown, JSON parsing on every
+row, no columnar benefit. Tables therefore also carry denormalized columns for
+the fields used in matching and joins. The <code>record</code> column is preserved
+byte-for-byte, so consumers that rely on it keep working.</p>
+<h2 id="current-schema">Current schema</h2>
+<h3 id="nauvis-table">nauvis table</h3>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Type</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>record</code></td>
+<td>JSON</td>
+<td>Full Crossref work JSON (verbatim)</td>
+</tr>
+<tr>
+<td><code>croid</code></td>
+<td>TEXT</td>
+<td>CROID minted for the item's DOI</td>
+</tr>
+<tr>
+<td><code>doi</code></td>
+<td>TEXT</td>
+<td>The item's DOI</td>
+</tr>
+<tr>
+<td><code>funder_names</code></td>
+<td>JSON</td>
+<td><code>$.funder[*].name</code> as a JSON array</td>
+</tr>
+<tr>
+<td><code>affiliation_names</code></td>
+<td>JSON</td>
+<td><code>$.author[*].affiliation[*].name</code> as a JSON array</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ror-table">ror table</h3>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Type</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>record</code></td>
+<td>JSON</td>
+<td>Full ROR organization JSON (verbatim)</td>
+</tr>
+<tr>
+<td><code>ror_id</code></td>
+<td>TEXT</td>
+<td><code>$.id</code></td>
+</tr>
+<tr>
+<td><code>country</code></td>
+<td>TEXT</td>
+<td><code>$.country</code></td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>TEXT</td>
+<td><code>$.status</code></td>
+</tr>
+<tr>
+<td><code>names</code></td>
+<td>JSON</td>
+<td><code>$.names[*].value</code> as a JSON array</td>
+</tr>
+</tbody>
+</table>
+<h3 id="retractionwatch-table">retractionwatch table</h3>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Type</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>record</code></td>
+<td>JSON</td>
+<td>Full record (verbatim)</td>
+</tr>
+<tr>
+<td><code>original_paper_doi</code></td>
+<td>TEXT</td>
+<td><code>$.original_paper_doi</code> — indexed (<code>idx_retraction_doi</code>) for retraction joins</td>
+</tr>
+<tr>
+<td><code>retraction_doi</code></td>
+<td>TEXT</td>
+<td><code>$.retraction_doi</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="other-fulgora-sources">Other Fulgora sources</h3>
+<p>Each additional source gets a table with just <code>record JSON</code>, ingested through
+the generic path (<code>to_json(STRUCT_PACK(...))</code> over <code>read_parquet()</code>).</p>
+<h3 id="match-results">Match results</h3>
+<ul>
+<li><code>ror_funder_matches</code> and <code>ror_affiliation_matches</code> (<code>nauvis_item_doi</code>,
+<code>name</code>, <code>ror_id</code>, <code>ror_name</code>, <code>confidence</code>) — written by <code>-match-ror</code>; both
+tables are reset at the start of each matching run.</li>
+<li><code>retractions</code> — a DuckDB <strong>view</strong> (not a table) joining <code>nauvis</code> with
+<code>retractionwatch</code> on the paper's DOI, rebuilt by <code>-match-retractions</code>.</li>
+</ul>
+<h2 id="migration">Migration</h2>
+<p><code>internal/ingest/migration.go</code> upgrades existing databases in place:
+<code>ALTER TABLE ... ADD COLUMN</code> for each denormalized column, then an
+<code>UPDATE ... WHERE &lt;column&gt; IS NULL</code> backfill that extracts the values from
+<code>record</code> via <code>json_extract_string</code> / <code>json_extract</code>. Tables created fresh
+already carry the full column set.</p>
+<h2 id="ingestion-paths">Ingestion paths</h2>
+<ul>
+<li><strong>Parquet</strong> — the nauvis and ror ingestors project typed columns directly
+from the Parquet file into the denormalized columns (<code>record</code> still built
+with <code>to_json(T)</code>); the nauvis CROID comes from the <code>{croid}.parquet</code>
+filename. Generic sources go through <code>to_json(STRUCT_PACK(...))</code> into
+<code>record</code> only.</li>
+<li><strong>NDJSON/JSON files</strong> — rows are inserted with the denormalized fields
+extracted; the nauvis CROID is looked up per DOI from the nauvis SQLite
+database.</li>
+<li><strong>Reset semantics</strong> — each run empties the target tables before re-inserting,
+so re-running replaces the previous snapshot rather than accumulating
+duplicates.</li>
+</ul>
+            </div>
+            <div class='sidebar-right'>
+                <div class='page-nav' id='page-nav'>
+                    <p class='page-nav-header'>On this page</p>
+                    <ul>
+                        <li class='page-nav-level-1'>
+                            <a href='#vulcanus-storage-design'>Vulcanus Storage Design</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#why-denormalized-columns'>Why denormalized columns</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#current-schema'>Current schema</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#nauvis-table'>nauvis table</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#ror-table'>ror table</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#retractionwatch-table'>retractionwatch table</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#other-fulgora-sources'>Other Fulgora sources</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#match-results'>Match results</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#migration'>Migration</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#ingestion-paths'>Ingestion paths</a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            <div class='wave-container'>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320">
+                    <path fill-opacity="0.35"
+                        d="M0,192L60,213.3C120,235,240,277,360,277.3C480,277,600,235,720,192C840,149,960,107,1080,122.7C1200,139,1320,213,1380,250.7L1440,288L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                    <path fill-opacity="0.5"
+                        d="M0,160L60,181.3C120,203,240,245,360,229.3C480,213,600,139,720,138.7C840,139,960,213,1080,229.3C1200,245,1320,203,1380,181.3L1440,160L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                    <path fill-opacity="0.2"
+                        d="M0,224L60,197.3C120,171,240,117,360,117.3C480,117,600,171,720,186.7C840,203,960,181,1080,186.7C1200,192,1320,224,1380,240L1440,256L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                </svg>
+                <p>Powered by <a href='https://cli.doctave.com' target='_blank'>Doctave</a></p>
+            </div>
+        </div>
+    </div>
+    <script type="text/javascript" src="assets/katex.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798560804"></script>
+
+    <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
+
+    <script>
+        // Don't reset scrolling on livereload
+        window.addEventListener('scroll', function () {
+            localStorage.setItem('doctave-scrollPosition', window.scrollY);
+
+            dragRightMenu();
+        }, false);
+
+        window.addEventListener('load', function () {
+            if (localStorage.getItem('doctave-scrollPosition') !== null)
+                window.scrollTo(0, localStorage.getItem('doctave-scrollPosition'));
+
+            document.getElementById('menu-toggle-switch').addEventListener('change', function (e) {
+                disableScrollifMenuOpen();
+            });
+        }, false);
+    </script>
+</body>
+
+</html>

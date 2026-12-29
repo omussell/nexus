@@ -1,0 +1,6 @@
+title: PID
+colors:
+  main: "#2196F3"
+logo: assets/material-xml.svg
+navigation:
+  - path: docs/index.md

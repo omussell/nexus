@@ -1,7 +1,7 @@
 # How Vulcanus Works
 
 This page explains how Vulcanus operates, from the Nauvis and Fulgora data stores to
-the DuckDB database it maintains. It is a companion to the [Overview](index.md);
+the DuckDB database it maintains. It is a companion to the [Overview](/index.html);
 see there for what Vulcanus is and what it aims to.
 
 ## At a glance
@@ -15,7 +15,7 @@ Nauvis SQLite ──read──▶  Nauvis output files (.json or .parquet)  ─�
 Fulgora SQLite ──read──▶  Fulgora output files (.json or .parquet)  ──ingest──▶  DuckDB `<source>` tables
 ```
 
-The two providers stay separate: Nauvis lands in a single `nauvis` table, while
+The two providers stay separate: Nauvis appears in a single `nauvis` table, while
 each Fulgora source (e.g. `ror`, `retractionwatch`) gets its own table. They can
 be ingested independently and re-running replaces the previous snapshot.
 
@@ -224,7 +224,7 @@ The ROR matching tables (`-match-ror`) hold structured match results:
 | `ror_funder_matches` | `nauvis_item_doi`, `name`, `ror_id`, `ror_name`, `confidence` | TEXT, TEXT, TEXT, TEXT, DOUBLE | Nauvis item-to-funder ROR matches |
 | `ror_affiliation_matches` | `nauvis_item_doi`, `name`, `ror_id`, `ror_name`, `confidence` | TEXT, TEXT, TEXT, TEXT, DOUBLE | Nauvis item-to-affiliation ROR matches |
 
-Nauvis and Fulgora are kept **separate**: Nauvis always lands in the single
+Nauvis and Fulgora are kept **separate**: Nauvis always appears in the single
 `nauvis` table, while each Fulgora source gets its own table named after the
 source. A row in any table is a full JSON object from that provider's output —
 one record per input record. Because the column is declared `JSON`,

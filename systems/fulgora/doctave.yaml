@@ -1,0 +1,6 @@
+title: FULGORA
+colors:
+  main: "#9C27B0"
+logo: assets/radio-tower.svg
+navigation:
+  - path: docs/index.md

@@ -53,3 +53,6 @@ systems/nexus/nexus
 
 # vulcanus
 systems/vulcanus/vulcanus
+
+# doctave
+site/

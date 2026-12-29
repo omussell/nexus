@@ -1,0 +1,394 @@
+<!doctype html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+
+    <title>How-it-works</title>
+    <meta name="description" content="Documentation for NAUVIS">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
+        rel="stylesheet">
+
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798560804"
+        media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798560804"
+        media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798560804" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798560804"
+        media="screen" />
+
+    <script>
+        var DOCTAVE_TIMESTAMP = "1798560804";
+        var BASE_PATH = "/";
+        var color = localStorage.getItem('doctave-color')
+
+        if (color === 'dark') {
+            document.getElementsByTagName('html')[0].classList.remove('light');
+            document.getElementsByTagName('html')[0].classList.add('dark');
+        } else {
+            document.getElementsByTagName('html')[0].classList.remove('dark');
+            document.getElementsByTagName('html')[0].classList.add('light');
+        }
+    </script>
+
+    <link rel="icon" href="assets/xml.svg" type="image/svg+xml">
+<style>.dark .logo img { filter: invert(1); }</style>
+</head>
+
+<body>
+    <label for='menu-toggle-switch' class='menu-toggle-button'>
+        ☰
+    </label>
+    <input type="checkbox" id="menu-toggle-switch" value='0' />
+    <div class='page'>
+        <div class='header'>
+            <div class='logo'>
+                <a href=".">
+                    <img src="assets/chart-tree.svg" alt='NAUVIS logo'></img>
+                </a>
+                <h2 class='project-name'>
+                    <a href=".">
+                        NAUVIS
+                    </a>
+                </h2>
+            </div>
+            <div class='search'>
+                <form id='search-form'>
+                    <input type='text' id='search-box' autocomplete="off" placeholder="Search..."></input>
+                    <span class='search-icon'>S</span>
+                    <ul id='search-results'></ul>
+                </form>
+            </div>
+            <div class='header-dummy-right'>
+            </div>
+        </div>
+        <div class='container'>
+            <div class='sidebar-left'>
+                <nav class='site-nav'>
+                    <ul>
+                            <li><a href=".">README</a></li>
+                            <li><a class="active" href="how-it-works.html">How-it-works</a></li>
+                            <li><a href="http-server.html">Http-server</a></li>
+                            <li><a href="crossref-work-schema.html">Crossref-work-schema</a></li>
+                    </ul>
+                    <span id='light-dark-mode-switch'>
+                        <svg xmlns="http://www.w3.org/2000/svg" id="dark-mode-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z" />
+                        </svg>
+                
+                        <svg xmlns="http://www.w3.org/2000/svg" id="light-mode-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" clip-rule="evenodd" />
+                        </svg>
+                    </span>
+                </nav>
+            </div>
+            <div class='doctave-content'>
+                <h1 id="how-nauvis-works">How Nauvis Works</h1>
+<p>This page explains how the Nauvis program operates, from input on disk to the
+SQLite database it maintains. It assumes you are reading it as companion to the
+<a href="index.html">Overview</a>; for &quot;what Nauvis is see there.</p>
+<h2 id="at-a-glance">At a glance</h2>
+<p>Nauvis takes a directory of individually gzip-compressed Crossref snapshot files
+(<code>*.json.gz</code>, named as bare integers such as <code>5.json.gz</code>), and for each file:</p>
+<ol>
+<li>decompresses it,</li>
+<li>writes the decompressed bytes back unchanged as a plain <code>.json</code> file, and</li>
+<li>records the DOIs of its items in a SQLite database.</li>
+</ol>
+<p>It then offers the inverse lookup of going the other way: given a DOI, which
+input file first contained it.</p>
+<p>Two things distinguish Nauvis from a plain <code>gunzip</code> loop:</p>
+<ul>
+<li><strong>byte-for-byte fidelity</strong> – the output uses <code>json.Compact</code> which may reorder
+or compact fields compared to the raw decompressed payload; every input file
+has exactly one matching output file; and</li>
+<li><strong>an index</strong> – it tracks which DOI appears in which file, deduplicating DOIs
+that occur in more than one file.</li>
+</ul>
+<h2 id="input-and-output-layout">Input and output layout</h2>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Kind</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>./data</code></td>
+<td>input</td>
+<td>Directory holding the <code>*.json.gz</code> source files (default <code>-in</code>).</td>
+</tr>
+<tr>
+<td><code>./out</code></td>
+<td>output</td>
+<td>Directory holding the decompressed <code>*.json</code> files (default <code>-out</code>).</td>
+</tr>
+<tr>
+<td><code>./nauvis.db</code></td>
+<td>db</td>
+<td>SQLite database of <code>items</code> (default <code>-db</code>).</td>
+</tr>
+</tbody>
+</table>
+<p>Each <code>data/&lt;n&gt;.json.gz</code> produces one <code>out/&lt;n&gt;.json</code>. The output filename is the
+input's base name with the trailing <code>.gz</code> stripped, so <code>data/5.json.gz</code> →
+<code>out/5.json</code>. One file is the uncompressed example (<code>10.json</code>), kept as a manual
+demo of the expected structure.</p>
+<h2 id="the-three-stages">The three stages</h2>
+<p>The pipeline is split into three packages, each with one job.</p>
+<h3 id="1.-extract-—-internal/extract">1. Extract — <code>internal/extract</code></h3>
+<p><code>extract.Process(inPath, outPath)</code> handles a single file:</p>
+<ol>
+<li><strong>Decompress</strong> — open the file and stream it through a gzip reader into memory.</li>
+<li><strong>Validate</strong> — confirm the bytes are a single, syntactically valid JSON value
+(<code>json.Valid</code>). This catches truncated or corrupt payloads before anything is
+written.</li>
+<li><strong>Write</strong> — emit the bytes to the output path using an <em>atomic write</em> (write
+to <code>out/&lt;n&gt;.json.tmp</code>, then rename into place<code>), so a process that is killed mid-file never leaves a half-written </code>.json<code>. Note: the output uses </code>json.Compact` which may reorder/compact fields compared to the raw decompressed
+payload.</li>
+<li><strong>Extract</strong> — unmarshal just the <code>items[].DOI</code> fields, in input order.
+The DOIs are returned alongside the raw JSON for each item that has a DOI,
+allowing downstream parquet conversion without re-reading files from disk.</li>
+</ol>
+<p><code>extract.Files(dir)</code> lists the directory and returns the files it knows how to
+process: anything ending in <code>.json.gz</code> or (uncompressed) <code>.json</code>. This is what
+lets the same folder hold both the compressed inputs and the example file.</p>
+<p>The key contract is that the written bytes are valid JSON — Nauvis extracts DOIs
+from the decompressed payload and writes each item as a compacted JSON line. The
+output may differ from the raw decompressed payload due to <code>json.Compact</code>.</p>
+<h3 id="2.-store-—-internal/store">2. Store — <code>internal/store</code></h3>
+<p><code>store.Store</code> records <code>(file, doi)</code> pairs in SQLite. Its main method is
+<code>RecordMany</code>:</p>
+<pre><code>for each DOI in the file:
+    if the DOI is empty, skip it
+    if the DOI already exists in items:
+        record it as a duplicate (another file already claimed it)
+        continue
+    try to insert:
+        on success: count it as new
+        on a UNIQUE-constraint failure:
+            it raced with a concurrent file → treat as a duplicate, continue
+    if anything else fails: return the error
+commit the whole thing as one transaction
+</code></pre>
+<p>Two independent guards catch the same duplicate:</p>
+<ul>
+<li><strong>Fast path</strong> — <code>GetItemByDOI</code> before inserting. Because <code>doi</code> is <code>UNIQUE</code>, a
+hit means another file already recorded it.</li>
+<li><strong>Race path</strong> — SQLite lets a <code>BEGIN IMMEDIATE</code>-style insert win the race when
+two workers try at exactly the same time, aborting the loser with an error.
+That UNIQUE violation is normalised into the <em>same</em> &quot;duplicate&quot; outcome rather
+than being treated as a failure.</li>
+</ul>
+<p>Both paths report the duplicate (which file, which DOI) and let the winning
+file keep the DOI — so a DOI always maps to the first file <code>ingest</code> processed.</p>
+<p><code>store.GetByDOI</code> is the read side: it queries <code>items</code> by DOI, backing the
+<code>-query</code> command. This is what is not visible at the shell by default (<code>file</code> and
+<code>doi</code> are the only columns returned to callers).</p>
+<h3 id="3.-ingest-—-internal/ingest">3. Ingest — <code>internal/ingest</code></h3>
+<p><code>ingest.Run</code> is the one responsible for everything running <em>in parallel</em>. For
+each file it calls <code>extract.Process</code> then <code>store.RecordMany</code>, and reports the
+outcome:</p>
+<ul>
+<li><strong>workers</strong> — a fixed pool of <code>jobs</code> goroutines (default <code>GOMAXPROCS</code>) reading
+from a shared work channel. Each worker does <code>extract</code> + <code>store</code> for the next
+file handed to it.</li>
+<li><strong>CROID minting</strong> — for each DOI processed, the ingest calls the CROID client
+(<code>github.com/nexus/croid/client</code>) to mint a CROID. The client is shared across
+Nauvis and Fulgora, providing a uniform HTTP interface to the CROID service.</li>
+<li><strong>Parquet export</strong> — after minting, if <code>-parquet-dir</code> is configured, the item's
+JSON is written as <code>{croid}.parquet</code> under that directory, named after its
+CROID.</li>
+<li><strong>deduplication</strong> — duplicates detected by <code>store</code> are logged, and a file that
+fails to process increments the failure count.</li>
+<li><strong>result</strong> — on success it logs the output path and the number of items
+actually inserted.</li>
+</ul>
+<h2 id="concurrency-and-the-sqlite-catch">Concurrency and the SQLite catch</h2>
+<p>The workers run concurrently, but SQLite is a <em>single-writer</em> database. To keep
+that safe, <code>store.Open</code> does three things:</p>
+<ul>
+<li><strong>One writer</strong> — <code>SetMaxOpenConns(1)</code> caps the connection pool to a single
+connection, so all writers are inherently serialised rather than racing on
+the pool.</li>
+<li><strong>WAL mode</strong> — writes happen in write-ahead-log mode, letting readers proceed
+while a write is in flight.</li>
+<li><strong>Foreign keys + busy timeout</strong> — the DSN sets <code>_fk=1&amp;_busy_timeout=5000</code>, so
+the driver waits up to 5 seconds for the write lock before erroring.</li>
+</ul>
+<p><code>migrate.Schema()/Apply</code> embeds <code>internal/migrate/schema.sql</code> and runs it on every
+start; the statement lists are idempotent (<code>CREATE TABLE IF NOT EXISTS</code>), so the
+schema is safe to apply repeatedly without migrating.</p>
+<h2 id="the-database">The database</h2>
+<p>Single table, single unique key:</p>
+<table>
+<thead>
+<tr>
+<th>column</th>
+<th>type</th>
+<th>constraint</th>
+<th>notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>TEXT NOT NULL</td>
+<td></td>
+<td>auto-increment primary key</td>
+</tr>
+<tr>
+<td><code>file</code></td>
+<td>TEXT</td>
+<td>NOT NULL</td>
+<td>output file the item came from</td>
+</tr>
+<tr>
+<td><code>doi</code></td>
+<td>TEXT</td>
+<td>NOT NULL UNIQUE</td>
+<td>one per file; the first inserted stays; indexed on <code>idx_items_file</code></td>
+</tr>
+</tbody>
+</table>
+<p>Because <code>doi</code> is unique, cross-file is resolved to the first file <code>ingest</code>
+happened to process; concurrent inserters never lose a row.</p>
+<p>The SQL queries live in <code>db/queries/items.sql</code> (<code>InsertItem</code>, <code>GetItemByDOI</code>) and
+are generated into <code>internal/db</code> by <a href="https://sqlc.dev">sqlc</a> (see
+<code>sqlc.yaml</code>). The generated code is checked in so the repo is buildable without a
+sqlc install, and the <code>Querier</code> interface lets tests swap in a fake.</p>
+<p>The full schema is at <code>internal/migrate/schema.sql</code>; see <code>sqlc.yaml</code> for how the queries are generated.</p>
+<h2 id="running-nauvis">Running Nauvis</h2>
+<pre><code>go run . [-query &quot;DOI&quot;] [-in ./data] [-out ./out] [-db ./nauvis.db] [-jobs N]
+         [-croid-url URL] [-parquet-dir DIR] [-ignore-dupes]
+</code></pre>
+<ul>
+<li><strong>process</strong> (default): <code>-in</code> directory of <code>*.json.gz</code>, <code>-out</code> for the <code>.json</code>
+files, <code>-db</code> for the SQLite file, <code>-jobs</code> for the worker count (defaults to
+<code>GOMAXPROCS</code>). Logs <code>file + output-path</code> per file; fails non-zero if any file
+fails. <code>go build</code> produces the binary that is checked in for a fast warm start.
+<ul>
+<li><code>-croid-url</code> (e.g. <code>http://localhost:9090</code>): CROID service to mint against;
+empty disables minting.</li>
+<li><code>-parquet-dir</code>: directory to write <code>{croid}.parquet</code> exports into; empty
+disables the export.</li>
+<li><code>-ignore-dupes</code>: suppress logging of duplicate DOIs across files.</li>
+</ul>
+</li>
+<li><strong>query</strong> (<code>-query &quot;DOI&quot;</code>): looks up a DOI and prints which file holds it, then
+exits <code>1</code> if the DOI was not recorded. The built binary is present in the repo
+as a convenience for demos. Run it directly once the DB is populated
+(<code>./nauvis -query &quot;10.1038/sci.repo01&quot;</code>) or <code>go run . -query &quot;&lt;DOI&gt;&quot;</code>.</li>
+<li><strong>serve</strong> (<code>-serve [-host :8080]</code>): exposes the DOI lookup as an HTTP service;
+see the <a href="http-server.html">HTTP server</a> page.</li>
+</ul>
+<p>To rebuild the query after schema changes:</p>
+<pre><code>go tool sqlc generate          # from the repo root
+</code></pre>
+<h2 id="design-notes">Design notes</h2>
+<ul>
+<li><strong>Round-trip safety over speed.</strong> The whole extract step is built to preserve
+bytes, not to speed up parsing. There's no value in re-serializing JSON that
+may already be compact.</li>
+<li><strong><code>doi</code> uniqueness is the central invariant.</strong> Everything — dedup, query, the
+&quot;first file wins&quot; promise — hangs off the <code>UNIQUE</code> constraint on <code>doi</code>.</li>
+<li><strong>CROID client is shared across systems.</strong> Nauvis and Fulgora both use the
+shared <code>croid/client</code> package for minting CROIDs, providing a uniform HTTP
+interface to the CROID service.</li>
+<li><strong><code>main.go</code> is dispatcher only.</strong> All logic lives in <code>extract</code>, <code>store</code>, and
+<code>ingest</code>; <code>main.go</code> exists to parse flags and pick a mode.</li>
+<li><strong>Build writes go via atomic rename</strong> (<code>out/&lt;n&gt;.json.tmp</code> → <code>out/&lt;n&gt;.json</code>) so
+a partial frame is never observable.</li>
+</ul>
+
+            </div>
+            <div class='sidebar-right'>
+                <div class='page-nav' id='page-nav'>
+                    <p class='page-nav-header'>On this page</p>
+                    <ul>
+                        <li class='page-nav-level-1'>
+                            <a href='#how-nauvis-works'>How Nauvis Works</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#at-a-glance'>At a glance</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#input-and-output-layout'>Input and output layout</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#the-three-stages'>The three stages</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#1.-extract-—-internal/extract'>1. Extract — internal/extract</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#2.-store-—-internal/store'>2. Store — internal/store</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#3.-ingest-—-internal/ingest'>3. Ingest — internal/ingest</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#concurrency-and-the-sqlite-catch'>Concurrency and the SQLite catch</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#the-database'>The database</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#running-nauvis'>Running Nauvis</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#design-notes'>Design notes</a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            <div class='wave-container'>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320">
+                    <path fill-opacity="0.35"
+                        d="M0,192L60,213.3C120,235,240,277,360,277.3C480,277,600,235,720,192C840,149,960,107,1080,122.7C1200,139,1320,213,1380,250.7L1440,288L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                    <path fill-opacity="0.5"
+                        d="M0,160L60,181.3C120,203,240,245,360,229.3C480,213,600,139,720,138.7C840,139,960,213,1080,229.3C1200,245,1320,203,1380,181.3L1440,160L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                    <path fill-opacity="0.2"
+                        d="M0,224L60,197.3C120,171,240,117,360,117.3C480,117,600,171,720,186.7C840,203,960,181,1080,186.7C1200,192,1320,224,1380,240L1440,256L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                </svg>
+                <p>Powered by <a href='https://cli.doctave.com' target='_blank'>Doctave</a></p>
+            </div>
+        </div>
+    </div>
+    <script type="text/javascript" src="assets/katex.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798560804"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798560804"></script>
+
+    <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
+
+    <script>
+        // Don't reset scrolling on livereload
+        window.addEventListener('scroll', function () {
+            localStorage.setItem('doctave-scrollPosition', window.scrollY);
+
+            dragRightMenu();
+        }, false);
+
+        window.addEventListener('load', function () {
+            if (localStorage.getItem('doctave-scrollPosition') !== null)
+                window.scrollTo(0, localStorage.getItem('doctave-scrollPosition'));
+
+            document.getElementById('menu-toggle-switch').addEventListener('change', function (e) {
+                disableScrollifMenuOpen();
+            });
+        }, false);
+    </script>
+</body>
+
+</html>

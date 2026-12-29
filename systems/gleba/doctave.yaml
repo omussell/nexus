@@ -1,0 +1,6 @@
+title: GLEBA
+colors:
+  main: "#4CAF50"
+logo: assets/nature.svg
+navigation:
+  - path: docs/index.md

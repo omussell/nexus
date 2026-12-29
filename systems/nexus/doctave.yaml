@@ -1,0 +1,6 @@
+title: NEXUS
+colors:
+  main: "#FF9800"
+logo: assets/axis.svg
+navigation:
+  - path: docs/index.md

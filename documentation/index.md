@@ -14,20 +14,20 @@ nauvis (Crossref snapshots) ─┐
 fulgora (ROR, Retraction Watch) ─┘
 ```
 
-CROID ([croid](./systems/croid/)) mints the stable identifiers used across
-the pipeline; [pid](./systems/pid/) is the shared DOI-handling library every
+CROID ([croid](https://omussell.github.io/nexus/systems/croid/)) mints the stable identifiers used across
+the pipeline; [pid](https://omussell.github.io/nexus/systems/pid/) is the shared DOI-handling library every
 system builds on.
 
 ## Systems
 
 | System | Purpose |
 |---|---|
-| [NAUVIS](./systems/nauvis/) | Decompresses Crossref `.json.gz` snapshots into SQLite-indexed JSON; mints CROIDs and Parquet exports |
-| [FULGORA](./systems/fulgora/) | Downloads and standardizes external datasets (ROR, Retraction Watch) with version tracking |
-| [CROID](./systems/croid/) | HTTP service minting and serving URL-safe CROID strings |
-| [VULCANUS](./systems/vulcanus/) | Ingests nauvis + fulgora data into DuckDB; runs funder and retraction matching |
-| [NEXUS](./systems/nexus/) | Generates relationship metadata (funding links, retractions) from the processed data |
-| [AQUILO](./systems/aquilo/) | JSON HTTP API serving nauvis records and relationships |
-| [GLEBA](./systems/gleba/) | Planned: data statistics and metrics (citation counts, patterns) |
-| [POMUS](./systems/pomus/) | Planned: HTML UI for browsing the processed data |
-| [PID](./systems/pid/) | Shared DOI normalization/extraction library used by all systems |
+| [NAUVIS](https://omussell.github.io/nexus/systems/nauvis/) | Decompresses Crossref `.json.gz` snapshots into SQLite-indexed JSON; mints CROIDs and Parquet exports |
+| [FULGORA](https://omussell.github.io/nexus/systems/fulgora/) | Downloads and standardizes external datasets (ROR, Retraction Watch) with version tracking |
+| [CROID](https://omussell.github.io/nexus/systems/croid/) | HTTP service minting and serving URL-safe CROID strings |
+| [VULCANUS](https://omussell.github.io/nexus/systems/vulcanus/) | Ingests nauvis + fulgora data into DuckDB; runs funder and retraction matching |
+| [NEXUS](https://omussell.github.io/nexus/systems/nexus/) | Generates relationship metadata (funding links, retractions) from the processed data |
+| [AQUILO](https://omussell.github.io/nexus/systems/aquilo/) | JSON HTTP API serving nauvis records and relationships |
+| [GLEBA](https://omussell.github.io/nexus/systems/gleba/) | Planned: data statistics and metrics (citation counts, patterns) |
+| [POMUS](https://omussell.github.io/nexus/systems/pomus/) | Planned: HTML UI for browsing the processed data |
+| [PID](https://omussell.github.io/nexus/systems/pid/) | Shared DOI normalization/extraction library used by all systems |
