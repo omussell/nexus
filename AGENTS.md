@@ -22,8 +22,7 @@ NEXUS is a prototype monorepo linking metadata from journals, articles, books, a
 - `go test ./...` — run all tests in a system directory
 - `go build ./...` — build a system's binary
 - `sqlc generate` — regenerate SQL client code from sqlc queries (aquilo, croid, fulgora, nauvis)
-- `uv run mkdocs build -f ./mkdocs.yml -d ./docs` — build docs (root)
-- `uv run mkdocs build -f systems/<sys>/mkdocs.yml -d ../../docs/systems/<sys>` — build per-system docs
+- `./scripts/build_docs.sh` — build all docs sites (root + per-system) into `docs/` with doctave
 - `python3 -m http.server -d docs` — serve docs locally
 
 ## Database Operations
