@@ -13,16 +13,16 @@
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798573652"
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798574932"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798573652"
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798574932"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798573652" media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798573652"
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798574932" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798574932"
         media="screen" />
 
     <script>
-        var DOCTAVE_TIMESTAMP = "1798573652";
+        var DOCTAVE_TIMESTAMP = "1798574932";
         var BASE_PATH = "/";
         var color = localStorage.getItem('doctave-color')
 
@@ -90,22 +90,22 @@
                 <h1 id="how-nauvis-works">How Nauvis Works</h1>
 <p>This page explains how the Nauvis program operates, from input on disk to the
 SQLite database it maintains. It assumes you are reading it as companion to the
-<a href="index.html">Overview</a>; for &quot;what Nauvis is see there.</p>
+<a href="index.html">Overview</a>; for what Nauvis is, see there.</p>
 <h2 id="at-a-glance">At a glance</h2>
 <p>Nauvis takes a directory of individually gzip-compressed Crossref snapshot files
 (<code>*.json.gz</code>, named as bare integers such as <code>5.json.gz</code>), and for each file:</p>
 <ol>
 <li>decompresses it,</li>
-<li>writes the decompressed bytes back unchanged as a plain <code>.json</code> file, and</li>
+<li>writes each item out as one compacted NDJSON line in a plain <code>.json</code> file, and</li>
 <li>records the DOIs of its items in a SQLite database.</li>
 </ol>
 <p>It then offers the inverse lookup of going the other way: given a DOI, which
 input file first contained it.</p>
 <p>Two things distinguish Nauvis from a plain <code>gunzip</code> loop:</p>
 <ul>
-<li><strong>byte-for-byte fidelity</strong> – the output uses <code>json.Compact</code> which may reorder
-or compact fields compared to the raw decompressed payload; every input file
-has exactly one matching output file; and</li>
+<li><strong>one output per input</strong> – every input file has exactly one matching output
+file; the items are written as compacted NDJSON lines (<code>json.Compact</code> per
+item), not as the raw decompressed payload; and</li>
 <li><strong>an index</strong> – it tracks which DOI appears in which file, deduplicating DOIs
 that occur in more than one file.</li>
 </ul>
@@ -149,16 +149,17 @@ demo of the expected structure.</p>
 <li><strong>Validate</strong> — confirm the bytes are a single, syntactically valid JSON value
 (<code>json.Valid</code>). This catches truncated or corrupt payloads before anything is
 written.</li>
-<li><strong>Write</strong> — emit the bytes to the output path using an <em>atomic write</em> (write
-to <code>out/&lt;n&gt;.json.tmp</code>, then rename into place<code>), so a process that is killed mid-file never leaves a half-written </code>.json<code>. Note: the output uses </code>json.Compact` which may reorder/compact fields compared to the raw decompressed
-payload.</li>
+<li><strong>Write</strong> — emit each item as one compacted NDJSON line (<code>json.Compact</code> per
+item) to the output path using an <em>atomic write</em> (write to <code>out/&lt;n&gt;.json.tmp</code>,
+then rename into place), so a process that is killed mid-file never leaves a
+half-written <code>.json</code>. The output is compacted per item, so it differs from
+the raw decompressed payload.</li>
 <li><strong>Extract</strong> — unmarshal just the <code>items[].DOI</code> fields, in input order.
 The DOIs are returned alongside the raw JSON for each item that has a DOI,
 allowing downstream parquet conversion without re-reading files from disk.</li>
 </ol>
 <p><code>extract.Files(dir)</code> lists the directory and returns the files it knows how to
-process: anything ending in <code>.json.gz</code> or (uncompressed) <code>.json</code>. This is what
-lets the same folder hold both the compressed inputs and the example file.</p>
+process: anything ending in <code>.json.gz</code>.</p>
 <p>The key contract is that the written bytes are valid JSON — Nauvis extracts DOIs
 from the decompressed payload and writes each item as a compacted JSON line. The
 output may differ from the raw decompressed payload due to <code>json.Compact</code>.</p>
@@ -204,9 +205,12 @@ file handed to it.</li>
 Nauvis and Fulgora, providing a uniform HTTP interface to the CROID service.</li>
 <li><strong>Parquet export</strong> — after minting, if <code>-parquet-dir</code> is configured, the item's
 JSON is written as <code>{croid}.parquet</code> under that directory, named after its
-CROID.</li>
+CROID. Parquet files are named by CROID, so <code>-parquet-dir</code> without
+<code>-croid-url</code> writes nothing (a warning is logged at startup).</li>
 <li><strong>deduplication</strong> — duplicates detected by <code>store</code> are logged, and a file that
-fails to process increments the failure count.</li>
+fails to process increments the failure count. A DOI that occurs more than
+once within one file is recorded once; the duplicate occurrence is skipped
+for CROID/parquet work, matched by its position in the file's DOI list.</li>
 <li><strong>result</strong> — on success it logs the output path and the number of items
 actually inserted.</li>
 </ul>
@@ -239,9 +243,9 @@ schema is safe to apply repeatedly without migrating.</p>
 <tbody>
 <tr>
 <td><code>id</code></td>
-<td>TEXT NOT NULL</td>
-<td></td>
-<td>auto-increment primary key</td>
+<td>INTEGER</td>
+<td>PRIMARY KEY AUTOINCREMENT</td>
+<td>row id</td>
 </tr>
 <tr>
 <td><code>file</code></td>
@@ -253,16 +257,23 @@ schema is safe to apply repeatedly without migrating.</p>
 <td><code>doi</code></td>
 <td>TEXT</td>
 <td>NOT NULL UNIQUE</td>
-<td>one per file; the first inserted stays; indexed on <code>idx_items_file</code></td>
+<td>one per file; the first inserted stays; indexed on <code>idx_nauvis_file</code></td>
+</tr>
+<tr>
+<td><code>croid</code></td>
+<td>TEXT</td>
+<td></td>
+<td>minted CROID, set after ingest; read by vulcanus</td>
 </tr>
 </tbody>
 </table>
-<p>Because <code>doi</code> is unique, cross-file is resolved to the first file <code>ingest</code>
-happened to process; concurrent inserters never lose a row.</p>
-<p>The SQL queries live in <code>db/queries/items.sql</code> (<code>InsertItem</code>, <code>GetItemByDOI</code>) and
-are generated into <code>internal/db</code> by <a href="https://sqlc.dev">sqlc</a> (see
-<code>sqlc.yaml</code>). The generated code is checked in so the repo is buildable without a
-sqlc install, and the <code>Querier</code> interface lets tests swap in a fake.</p>
+<p>Because <code>doi</code> is unique, cross-file duplicates resolve to the first file
+<code>ingest</code> happened to process; concurrent inserters never lose a row.</p>
+<p>The SQL queries live in <code>db/queries/items.sql</code> (<code>InsertItem</code>, <code>GetItemByDOI</code>,
+<code>UpdateItemCroid</code>, <code>GetDOIsWithCroids</code>) and are generated into <code>internal/db</code> by
+<a href="https://sqlc.dev">sqlc</a> (see <code>sqlc.yaml</code>). The generated code is checked in so
+the repo is buildable without a sqlc install, and the <code>Querier</code> interface lets
+tests swap in a fake.</p>
 <p>The full schema is at <code>internal/migrate/schema.sql</code>; see <code>sqlc.yaml</code> for how the queries are generated.</p>
 <h2 id="running-nauvis">Running Nauvis</h2>
 <pre><code>go run . [-query &quot;DOI&quot;] [-in ./data] [-out ./out] [-db ./nauvis.db] [-jobs N]
@@ -293,9 +304,9 @@ see the <a href="http-server.html">HTTP server</a> page.</li>
 </code></pre>
 <h2 id="design-notes">Design notes</h2>
 <ul>
-<li><strong>Round-trip safety over speed.</strong> The whole extract step is built to preserve
-bytes, not to speed up parsing. There's no value in re-serializing JSON that
-may already be compact.</li>
+<li><strong>Compacted NDJSON over raw bytes.</strong> Each item is written as one
+<code>json.Compact</code> line, so downstream systems can consume items row by row; the
+output is valid JSON but not byte-identical to the decompressed payload.</li>
 <li><strong><code>doi</code> uniqueness is the central invariant.</strong> Everything — dedup, query, the
 &quot;first file wins&quot; promise — hangs off the <code>UNIQUE</code> constraint on <code>doi</code>.</li>
 <li><strong>CROID client is shared across systems.</strong> Nauvis and Fulgora both use the
@@ -364,11 +375,11 @@ a partial frame is never observable.</li>
             </div>
         </div>
     </div>
-    <script type="text/javascript" src="assets/katex.js?v=1798573652"></script>
-    <script type="text/javascript" src="assets/mermaid.js?v=1798573652"></script>
-    <script type="text/javascript" src="assets/elasticlunr.js?v=1798573652"></script>
-    <script type="text/javascript" src="assets/prism.js?v=1798573652"></script>
-    <script type="text/javascript" src="assets/doctave-app.js?v=1798573652"></script>
+    <script type="text/javascript" src="assets/katex.js?v=1798574932"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798574932"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798574932"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798574932"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798574932"></script>
 
     <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
 
