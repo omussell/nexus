@@ -186,6 +186,19 @@ func TestNewRecord_ZeroCountsNotNULL(t *testing.T) {
 	}
 }
 
+func TestNewRecord_LargeCountsNotTruncated(t *testing.T) {
+	raw := map[string]json.RawMessage{}
+	// 3e9 exceeds the int32 range; the column must keep the full value.
+	json.Unmarshal([]byte(`{"reference-count": 3000000000, "is-referenced-by-count": 2500000000}`), &raw)
+	r := NewRecord(raw)
+	if r.ReferenceCount == nil || *r.ReferenceCount != 3000000000 {
+		t.Errorf("reference_count = %v, want 3000000000", r.ReferenceCount)
+	}
+	if r.IsReferencedBy == nil || *r.IsReferencedBy != 2500000000 {
+		t.Errorf("is_referenced_by_count = %v, want 2500000000", r.IsReferencedBy)
+	}
+}
+
 func TestNewRecord_AuthorNameFallback(t *testing.T) {
 	raw := map[string]json.RawMessage{}
 	json.Unmarshal([]byte(`{"author": [

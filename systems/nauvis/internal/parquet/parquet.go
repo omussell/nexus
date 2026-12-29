@@ -53,8 +53,8 @@ type Record struct {
 	AuthorID          []string `parquet:"author_id"`
 	FunderName        []string `parquet:"funder_name"`
 	FunderDOI         []string `parquet:"funder_doi"`
-	ReferenceCount    *int32   `parquet:"reference_count,optional"`
-	IsReferencedBy    *int32   `parquet:"is_referenced_by_count,optional"`
+	ReferenceCount    *int64   `parquet:"reference_count,optional"`
+	IsReferencedBy    *int64   `parquet:"is_referenced_by_count,optional"`
 	DOIAssertedBy     *string  `parquet:"doi_asserted_by,optional"`
 	Language          *string  `parquet:"language,optional"`
 	Volume            *string  `parquet:"volume,optional"`
@@ -86,8 +86,8 @@ func NewRecord(raw map[string]json.RawMessage) Record {
 		AuthorID:          getAuthorField(raw, "author", "id"),
 		FunderName:        getFunderField(raw, "funder", "name"),
 		FunderDOI:         getFunderField(raw, "funder", "doi"),
-		ReferenceCount:    int32Ptr(getInt64Opt(raw, "reference-count")),
-		IsReferencedBy:    int32Ptr(getInt64Opt(raw, "is-referenced-by-count")),
+		ReferenceCount:    int64Ptr(getInt64Opt(raw, "reference-count")),
+		IsReferencedBy:    int64Ptr(getInt64Opt(raw, "is-referenced-by-count")),
 		DOIAssertedBy:     strPtr(getStr(raw, "doi-asserted-by")),
 		Language:          strPtr(getStr(raw, "language")),
 		Volume:            strPtr(getStr(raw, "volume")),
@@ -302,15 +302,14 @@ func getFunderField(raw map[string]json.RawMessage, key, field string) []string 
 	return results
 }
 
-// int32Ptr converts an optional int64 to *int32. A missing or unparseable
+// int64Ptr converts an optional int64 to *int64. A missing or unparseable
 // value becomes nil; a present zero is kept as a pointer to 0 so that "no
 // data" and "zero citations" stay distinguishable.
-func int32Ptr(n int64, ok bool) *int32 {
+func int64Ptr(n int64, ok bool) *int64 {
 	if !ok {
 		return nil
 	}
-	v := int32(n)
-	return &v
+	return &n
 }
 
 // getInt64Opt extracts an int64 from raw, reporting whether the key was
