@@ -35,10 +35,11 @@ func New(st *store.Store, lg *slog.Logger) *Server {
 
 // Response is returned by the lookup endpoint on success or 404. A missing DOI
 // is normalised into the error field with a 404 status, so callers only need to
-// inspect the file on success.
+// inspect the file on success. DOI is the normalised form of the queried DOI.
 type Response struct {
 	DOI   string `json:"doi,omitempty"`
 	File  string `json:"file,omitempty"`
+	Croid string `json:"croid,omitempty"`
 	Error string `json:"error,omitempty"`
 }
 
@@ -80,7 +81,7 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, Response{DOI: req.DOI, Error: err.Error()})
 		s.lg.Error("lookup failed", "doi", req.DOI, "err", err)
 	default:
-		writeJSON(w, http.StatusOK, Response{DOI: req.DOI, File: item.File})
+		writeJSON(w, http.StatusOK, Response{DOI: item.Doi, File: item.File, Croid: item.Croid})
 	}
 }
 
