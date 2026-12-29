@@ -2,6 +2,7 @@ package parquet
 
 import (
 	"bytes"
+	"encoding/json"
 	"testing"
 
 	"github.com/parquet-go/parquet-go"
@@ -122,5 +123,96 @@ func TestConvert_DateFallback(t *testing.T) {
 	}
 	if len(data) == 0 {
 		t.Fatalf("Convert returned empty data")
+	}
+}
+
+func TestNewRecord_TitleArrayAndString(t *testing.T) {
+	raw := map[string]json.RawMessage{}
+	json.Unmarshal([]byte(`{"title": ["Array Title"]}`), &raw)
+	if r := NewRecord(raw); r.Title == nil || *r.Title != "Array Title" {
+		t.Fatalf("array title = %v, want \"Array Title\"", r.Title)
+	}
+	raw = map[string]json.RawMessage{}
+	json.Unmarshal([]byte(`{"title": "String Title"}`), &raw)
+	if r := NewRecord(raw); r.Title == nil || *r.Title != "String Title" {
+		t.Fatalf("string title = %v, want \"String Title\"", r.Title)
+	}
+	raw = map[string]json.RawMessage{}
+	json.Unmarshal([]byte(`{}`), &raw)
+	if r := NewRecord(raw); r.Title != nil {
+		t.Fatalf("missing title = %v, want nil", *r.Title)
+	}
+}
+
+func TestNewRecord_DateParts(t *testing.T) {
+	raw := map[string]json.RawMessage{}
+	json.Unmarshal([]byte(`{
+		"issued": {"date-parts": [[2002, 6, 28]]},
+		"published-print": {"date-parts": [[2002, 7]]},
+		"published-online": {"date-parts": [[2002]]},
+		"created": {"date-parts": [[2002, 7, 28]], "date-time": "2002-07-28T21:28:34Z"}
+	}`), &raw)
+	r := NewRecord(raw)
+	for _, tc := range []struct {
+		got  *string
+		want string
+	}{
+		{r.Published, "2002-06-28"},
+		{r.PublishedPrint, "2002-07"},
+		{r.PublishedOnline, "2002"},
+		{r.Created, "2002-07-28T21:28:34Z"}, // date-time wins over date-parts
+	} {
+		if tc.got == nil || *tc.got != tc.want {
+			t.Errorf("date = %v, want %q", tc.got, tc.want)
+		}
+	}
+}
+
+func TestNewRecord_ZeroCountsNotNULL(t *testing.T) {
+	raw := map[string]json.RawMessage{}
+	json.Unmarshal([]byte(`{"is-referenced-by-count": 0, "reference-count": 0}`), &raw)
+	r := NewRecord(raw)
+	if r.IsReferencedBy == nil || *r.IsReferencedBy != 0 {
+		t.Errorf("is_referenced_by_count = %v, want pointer to 0", r.IsReferencedBy)
+	}
+	if r.ReferenceCount == nil || *r.ReferenceCount != 0 {
+		t.Errorf("reference_count = %v, want pointer to 0", r.ReferenceCount)
+	}
+	raw = map[string]json.RawMessage{}
+	json.Unmarshal([]byte(`{}`), &raw)
+	r = NewRecord(raw)
+	if r.IsReferencedBy != nil || r.ReferenceCount != nil {
+		t.Errorf("missing counts = %v/%v, want nil/nil", r.IsReferencedBy, r.ReferenceCount)
+	}
+}
+
+func TestNewRecord_AuthorNameFallback(t *testing.T) {
+	raw := map[string]json.RawMessage{}
+	json.Unmarshal([]byte(`{"author": [
+		{"given": "Jane", "family": "Smith"},
+		{"name": "Consortium Group"},
+		{"given": "John", "family": "Doe", "affiliation": [{"name": "Uni A"}, {"name": "Uni B"}]}
+	]}`), &raw)
+	r := NewRecord(raw)
+	wantNames := []string{"Jane Smith", "Consortium Group", "John Doe"}
+	if len(r.AuthorName) != len(wantNames) {
+		t.Fatalf("AuthorName = %v, want %v", r.AuthorName, wantNames)
+	}
+	for i := range wantNames {
+		if r.AuthorName[i] != wantNames[i] {
+			t.Errorf("AuthorName[%d] = %q, want %q", i, r.AuthorName[i], wantNames[i])
+		}
+	}
+	if len(r.AuthorAffiliation) != 1 || r.AuthorAffiliation[0] != "Uni A, Uni B" {
+		t.Errorf("AuthorAffiliation = %v, want [\"Uni A, Uni B\"]", r.AuthorAffiliation)
+	}
+}
+
+func TestNewRecord_MissingStringsAreNULL(t *testing.T) {
+	raw := map[string]json.RawMessage{}
+	json.Unmarshal([]byte(`{"DOI": "10.1/x"}`), &raw)
+	r := NewRecord(raw)
+	if r.Publisher != nil || r.Abstract != nil || r.Language != nil {
+		t.Errorf("missing strings = %v/%v/%v, want nil", r.Publisher, r.Abstract, r.Language)
 	}
 }

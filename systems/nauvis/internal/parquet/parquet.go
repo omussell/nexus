@@ -4,6 +4,8 @@ package parquet
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/parquet-go/parquet-go"
 )
@@ -70,22 +72,22 @@ func NewRecord(raw map[string]json.RawMessage) Record {
 	return Record{
 		DOI:               strPtr(getStr(raw, "DOI")),
 		Abstract:          strPtr(getStr(raw, "abstract")),
-		Title:             strPtr(getStr(raw, "title")),
-		GroupTitle:        getStrArray(raw, "group_title"),
+		Title:             strPtr(getTitle(raw)),
+		GroupTitle:        getStrArray(raw, "group-title"),
 		Type:              strPtr(getStr(raw, "type")),
 		Publisher:         strPtr(getStr(raw, "publisher")),
 		Created:           strPtr(getDate(raw, "created")),
 		Published:         strPtr(getDate(raw, "issued")),
 		Updated:           strPtr(getDate(raw, "updated")),
-		AuthorName:        getAuthorField(raw, "author", "name"),
+		AuthorName:        getAuthorNames(raw),
 		AuthorGiven:       getAuthorField(raw, "author", "given"),
 		AuthorFamily:      getAuthorField(raw, "author", "family"),
 		AuthorAffiliation: getAuthorField(raw, "author", "affiliation"),
 		AuthorID:          getAuthorField(raw, "author", "id"),
 		FunderName:        getFunderField(raw, "funder", "name"),
 		FunderDOI:         getFunderField(raw, "funder", "doi"),
-		ReferenceCount:    int32Ptr(getInt64(raw, "reference-count")),
-		IsReferencedBy:    int32Ptr(getInt64(raw, "is-referenced-by-count")),
+		ReferenceCount:    int32Ptr(getInt64Opt(raw, "reference-count")),
+		IsReferencedBy:    int32Ptr(getInt64Opt(raw, "is-referenced-by-count")),
 		DOIAssertedBy:     strPtr(getStr(raw, "doi-asserted-by")),
 		Language:          strPtr(getStr(raw, "language")),
 		Volume:            strPtr(getStr(raw, "volume")),
@@ -97,6 +99,25 @@ func NewRecord(raw map[string]json.RawMessage) Record {
 		PublishedOnline:   strPtr(getDate(raw, "published-online")),
 		Subject:           getStrArray(raw, "subject"),
 	}
+}
+
+// getTitle returns the title of a work. Crossref records store it either as a
+// plain string or as an array of strings (the snapshot files use the array
+// form); both are accepted and the first entry is used.
+func getTitle(raw map[string]json.RawMessage) string {
+	val, ok := raw["title"]
+	if !ok {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(val, &s); err == nil {
+		return s
+	}
+	var arr []string
+	if err := json.Unmarshal(val, &arr); err == nil && len(arr) > 0 {
+		return arr[0]
+	}
+	return ""
 }
 
 // getStrArray extracts a string array from raw.
@@ -126,40 +147,26 @@ func getStr(raw map[string]json.RawMessage, key string) string {
 	return s
 }
 
-func getStringArray(raw map[string]json.RawMessage, key string) ([]string, bool) {
-	val, ok := raw[key]
-	if !ok {
-		return nil, false
-	}
-	var arr []string
-	if err := json.Unmarshal(val, &arr); err != nil {
-		return nil, false
-	}
-	return arr, true
-}
-
-func getInt32(raw map[string]json.RawMessage, key string) (int32, bool) {
-	val, ok := raw[key]
-	if !ok {
-		return 0, false
-	}
-	var n int64
-	if err := json.Unmarshal(val, &n); err != nil {
-		return 0, false
-	}
-	return int32(n), true
-}
-
+// getDate extracts a date from a Crossref date object. Crossref dates carry a
+// "date-time" string when available, but many (issued, published-print,
+// published-online) only have "date-parts", which is rendered as
+// YYYY[-MM[-DD]] here. A bare date string is also accepted.
 func getDate(raw map[string]json.RawMessage, key string) string {
 	val, ok := raw[key]
 	if !ok {
 		return ""
 	}
 	var date struct {
-		DateTime string `json:"date-time"`
+		DateTime  string  `json:"date-time"`
+		DateParts [][]int `json:"date-parts"`
 	}
-	if err := json.Unmarshal(val, &date); err == nil && date.DateTime != "" {
-		return date.DateTime
+	if err := json.Unmarshal(val, &date); err == nil {
+		if date.DateTime != "" {
+			return date.DateTime
+		}
+		if s := formatDateParts(date.DateParts); s != "" {
+			return s
+		}
 	}
 	// fallback: try raw string
 	var s string
@@ -169,52 +176,49 @@ func getDate(raw map[string]json.RawMessage, key string) string {
 	return ""
 }
 
-type authors struct {
-	name, given, family, affiliation, id []string
+// formatDateParts renders a Crossref date-parts array as YYYY, YYYY-MM, or
+// YYYY-MM-DD, omitting trailing components that are not present.
+func formatDateParts(parts [][]int) string {
+	if len(parts) == 0 || len(parts[0]) == 0 {
+		return ""
+	}
+	p := parts[0]
+	s := fmt.Sprintf("%04d", p[0])
+	if len(p) > 1 && p[1] > 0 {
+		s += fmt.Sprintf("-%02d", p[1])
+		if len(p) > 2 && p[2] > 0 {
+			s += fmt.Sprintf("-%02d", p[2])
+		}
+	}
+	return s
 }
 
-func getAuthors(raw map[string]json.RawMessage, key string) authors {
-	val, ok := raw[key]
+// getAuthorNames returns a display name for every author: the Crossref "name"
+// field when present, otherwise "given family".
+func getAuthorNames(raw map[string]json.RawMessage) []string {
+	val, ok := raw["author"]
 	if !ok {
-		return authors{}
+		return nil
 	}
 	var arr []struct {
-		Name        string `json:"name"`
-		Given       string `json:"given"`
-		Family      string `json:"family"`
-		Affiliation []struct {
-			Name string `json:"name"`
-		} `json:"affiliation"`
-		Orchid string `json:"ORCID"`
+		Name   string `json:"name"`
+		Given  string `json:"given"`
+		Family string `json:"family"`
 	}
 	if err := json.Unmarshal(val, &arr); err != nil {
-		return authors{}
+		return nil
 	}
-	a := authors{
-		name:        make([]string, 0, len(arr)),
-		given:       make([]string, 0, len(arr)),
-		family:      make([]string, 0, len(arr)),
-		affiliation: make([]string, 0, len(arr)),
-		id:          make([]string, 0, len(arr)),
-	}
+	results := make([]string, 0, len(arr))
 	for _, item := range arr {
-		if item.Name != "" {
-			a.name = append(a.name, item.Name)
+		name := item.Name
+		if name == "" {
+			name = strings.TrimSpace(item.Given + " " + item.Family)
 		}
-		if item.Given != "" {
-			a.given = append(a.given, item.Given)
-		}
-		if item.Family != "" {
-			a.family = append(a.family, item.Family)
-		}
-		if len(item.Affiliation) > 0 && item.Affiliation[0].Name != "" {
-			a.affiliation = append(a.affiliation, item.Affiliation[0].Name)
-		}
-		if item.Orchid != "" {
-			a.id = append(a.id, item.Orchid)
+		if name != "" {
+			results = append(results, name)
 		}
 	}
-	return a
+	return results
 }
 
 // getAuthorField extracts a specific field from author array items.
@@ -251,8 +255,14 @@ func getAuthorField(raw map[string]json.RawMessage, key, field string) []string 
 				results = append(results, item.Family)
 			}
 		case "affiliation":
-			if len(item.Affiliation) > 0 && item.Affiliation[0].Name != "" {
-				results = append(results, item.Affiliation[0].Name)
+			var names []string
+			for _, aff := range item.Affiliation {
+				if aff.Name != "" {
+					names = append(names, aff.Name)
+				}
+			}
+			if len(names) > 0 {
+				results = append(results, strings.Join(names, ", "))
 			}
 		case "id":
 			if item.Orchid != "" {
@@ -261,38 +271,6 @@ func getAuthorField(raw map[string]json.RawMessage, key, field string) []string 
 		}
 	}
 	return results
-}
-
-type funders struct {
-	name []string
-	doi  []string
-}
-
-func getFunders(raw map[string]json.RawMessage, key string) funders {
-	val, ok := raw[key]
-	if !ok {
-		return funders{}
-	}
-	var arr []struct {
-		Name string `json:"name"`
-		DOI  string `json:"DOI"`
-	}
-	if err := json.Unmarshal(val, &arr); err != nil {
-		return funders{}
-	}
-	f := funders{
-		name: make([]string, 0, len(arr)),
-		doi:  make([]string, 0, len(arr)),
-	}
-	for _, item := range arr {
-		if item.Name != "" {
-			f.name = append(f.name, item.Name)
-		}
-		if item.DOI != "" {
-			f.doi = append(f.doi, item.DOI)
-		}
-	}
-	return f
 }
 
 // getFunderField extracts a specific field from funder array items.
@@ -324,28 +302,36 @@ func getFunderField(raw map[string]json.RawMessage, key, field string) []string 
 	return results
 }
 
-// int32Ptr converts an int64 to *int32.
-func int32Ptr(n int64) *int32 {
-	if n == 0 {
+// int32Ptr converts an optional int64 to *int32. A missing or unparseable
+// value becomes nil; a present zero is kept as a pointer to 0 so that "no
+// data" and "zero citations" stay distinguishable.
+func int32Ptr(n int64, ok bool) *int32 {
+	if !ok {
 		return nil
 	}
 	v := int32(n)
 	return &v
 }
 
-// getInt64 extracts an int64 from raw.
-func getInt64(raw map[string]json.RawMessage, key string) int64 {
+// getInt64Opt extracts an int64 from raw, reporting whether the key was
+// present and parseable.
+func getInt64Opt(raw map[string]json.RawMessage, key string) (int64, bool) {
 	val, ok := raw[key]
 	if !ok {
-		return 0
+		return 0, false
 	}
 	var n int64
 	if err := json.Unmarshal(val, &n); err != nil {
-		return 0
+		return 0, false
 	}
-	return n
+	return n, true
 }
 
+// strPtr returns nil for an empty string so that absent values are stored as
+// NULL rather than as empty strings in the optional Parquet columns.
 func strPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
 	return &s
 }
