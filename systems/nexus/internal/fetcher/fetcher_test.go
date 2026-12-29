@@ -59,14 +59,14 @@ func setupDuckDB(t *testing.T, db *sql.DB) {
 			doi TEXT
 		);
 		CREATE TABLE ror_funder_matches (
-			paper_doi TEXT,
+			nauvis_item_doi TEXT,
 			name TEXT,
 			ror_id TEXT,
 			ror_name TEXT,
 			confidence DOUBLE
 		);
 		CREATE TABLE ror_affiliation_matches (
-			paper_doi TEXT,
+			nauvis_item_doi TEXT,
 			name TEXT,
 			ror_id TEXT,
 			ror_name TEXT,
@@ -95,7 +95,7 @@ func setupDuckDB(t *testing.T, db *sql.DB) {
 
 	// Insert ROR funder matches.
 	_, err = db.Exec(`
-		INSERT INTO ror_funder_matches (paper_doi, name, ror_id, ror_name, confidence) VALUES
+		INSERT INTO ror_funder_matches (nauvis_item_doi, name, ror_id, ror_name, confidence) VALUES
 			('10.1/test', 'NSF', '01234abcd', 'National Science Foundation', 98.5);
 	`)
 	if err != nil {
@@ -104,7 +104,7 @@ func setupDuckDB(t *testing.T, db *sql.DB) {
 
 	// Insert ROR affiliation matches.
 	_, err = db.Exec(`
-		INSERT INTO ror_affiliation_matches (paper_doi, name, ror_id, ror_name, confidence) VALUES
+		INSERT INTO ror_affiliation_matches (nauvis_item_doi, name, ror_id, ror_name, confidence) VALUES
 			('10.2/test', 'MIT', '05678efgh', 'Massachusetts Institute of Technology', 97.0);
 	`)
 	if err != nil {
@@ -302,8 +302,8 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		vulcanusDB := openDuckDB(t, vulcanusPath)
 		_, err := vulcanusDB.Exec(`
 			CREATE TABLE nauvis (record JSON, croid TEXT, doi TEXT);
-			CREATE TABLE ror_funder_matches (paper_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
-			CREATE TABLE ror_affiliation_matches (paper_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
+			CREATE TABLE ror_funder_matches (nauvis_item_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
+			CREATE TABLE ror_affiliation_matches (nauvis_item_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
 			CREATE TABLE retractionwatch (record JSON, original_paper_doi TEXT, retraction_doi TEXT);
 		`)
 		if err != nil {
@@ -342,8 +342,8 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		vulcanusDB := openDuckDB(t, vulcanusPath)
 		_, err := vulcanusDB.Exec(`
 			CREATE TABLE nauvis (record JSON, croid TEXT, doi TEXT);
-			CREATE TABLE ror_funder_matches (paper_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
-			CREATE TABLE ror_affiliation_matches (paper_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
+			CREATE TABLE ror_funder_matches (nauvis_item_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
+			CREATE TABLE ror_affiliation_matches (nauvis_item_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
 			CREATE TABLE retractionwatch (record JSON, original_paper_doi TEXT, retraction_doi TEXT);
 		`)
 		if err != nil {
@@ -351,7 +351,7 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		}
 		_, err = vulcanusDB.Exec(`
 			INSERT INTO nauvis (croid, doi, record) VALUES ('nauvis1croidxxxxxxxxxxxxxxxxxxxxxx', '10.1/test', '{}');
-			INSERT INTO ror_funder_matches (paper_doi, name, ror_id, ror_name, confidence) VALUES ('10.1/test', 'NSF', '01', 'NSO', 98.0);
+			INSERT INTO ror_funder_matches (nauvis_item_doi, name, ror_id, ror_name, confidence) VALUES ('10.1/test', 'NSF', '01', 'NSO', 98.0);
 		`)
 		if err != nil {
 			t.Fatalf("insert: %v", err)

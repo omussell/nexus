@@ -199,7 +199,7 @@ func queryFulgoraDatasetCroids(ctx context.Context, db *sql.DB) (map[string]stri
 // collectRorFunderMatches finds all nauvis item DOIs that have ror_funder matches and
 // records them in out.
 func collectRorFunderMatches(ctx context.Context, db *sql.DB, nauvisCroids map[string]string, out map[string]*NauvisItemMatches) error {
-	rows, err := db.QueryContext(ctx, `SELECT DISTINCT paper_doi FROM ror_funder_matches`)
+	rows, err := db.QueryContext(ctx, `SELECT DISTINCT nauvis_item_doi FROM ror_funder_matches`)
 	if err != nil {
 		return fmt.Errorf("query ror_funder_matches: %w", err)
 	}
@@ -224,7 +224,7 @@ func collectRorFunderMatches(ctx context.Context, db *sql.DB, nauvisCroids map[s
 // collectRorAffilMatches finds all nauvis item DOIs that have ror_affiliation matches
 // and records them in out.
 func collectRorAffilMatches(ctx context.Context, db *sql.DB, nauvisCroids map[string]string, out map[string]*NauvisItemMatches) error {
-	rows, err := db.QueryContext(ctx, `SELECT DISTINCT paper_doi FROM ror_affiliation_matches`)
+	rows, err := db.QueryContext(ctx, `SELECT DISTINCT nauvis_item_doi FROM ror_affiliation_matches`)
 	if err != nil {
 		return fmt.Errorf("query ror_affiliation_matches: %w", err)
 	}
