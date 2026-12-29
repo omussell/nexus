@@ -41,7 +41,7 @@ NEXUS is a prototype monorepo linking metadata from journals, articles, books, a
 
 - **SQLite concurrency**: Always `MaxOpenConns(1)` with concurrent workers (e.g., `nauvis/internal/store`, `croid/internal/server`)
 - **Module boundary**: Each system in `systems/` is self-contained with its own `go.mod`, `docs/`, `internal/`
-- **Go version**: Systems use `go 1.25.0`
+- **Go version**: Systems use `go 1.27.0`
 
 ## Verification
 
