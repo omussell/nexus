@@ -15,9 +15,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/parquet-go/parquet-go"
-	pq "github.com/nexus/nauvis/internal/parquet"
-
 	"github.com/nexus/pid/pid"
 )
 
@@ -73,8 +70,7 @@ func readDOI(item json.RawMessage) string {
 }
 
 // Files returns an ordered list of every input file in dir. A file qualifies
-// if its name ends in ".json.gz" (e.g. "5.json.gz") or ".json" (e.g.
-// "10.json").
+// if its name ends in ".json.gz" (e.g. "5.json.gz").
 func Files(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -128,46 +124,4 @@ func atomicWrite(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp, path)
-}
-
-// WriteParquet reads an NDJSON file (one JSON object per line) and writes all
-// records as a single consolidated Parquet file at path+".parquet".
-func WriteParquet(path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
-	}
-
-	lines := bytes.Split(data, []byte{'\n'})
-	var records []pq.Record
-	for _, line := range lines {
-		line = bytes.TrimSpace(line)
-		if len(line) == 0 {
-			continue
-		}
-		var raw map[string]json.RawMessage
-		if err := json.Unmarshal(line, &raw); err != nil {
-			continue
-		}
-		r := pq.NewRecord(raw)
-		records = append(records, r)
-	}
-
-	if len(records) == 0 {
-		return nil
-	}
-
-	buf := &bytes.Buffer{}
-	writer := parquet.NewWriter(buf)
-	for i := range records {
-		if err := writer.Write(&records[i]); err != nil {
-			return fmt.Errorf("write parquet: %w", err)
-		}
-	}
-	if err := writer.Close(); err != nil {
-		return fmt.Errorf("close parquet: %w", err)
-	}
-
-	pPath := path + ".parquet"
-	return atomicWrite(pPath, buf.Bytes(), 0o644)
 }

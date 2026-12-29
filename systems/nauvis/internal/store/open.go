@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver (pure Go)
@@ -18,6 +19,11 @@ import (
 func Open(ctx context.Context, dbPath string) (*Store, *sql.DB, error) {
 	if strings.TrimSpace(dbPath) == "" {
 		return nil, nil, errors.New("store: empty database path")
+	}
+	// The DSN is assembled by concatenation, so characters that would start a
+	// query string or fragment would corrupt it.
+	if strings.ContainsAny(dbPath, "?#") {
+		return nil, nil, fmt.Errorf("store: database path may not contain '?' or '#': %q", dbPath)
 	}
 
 	// _fk enables foreign keys; _busy_timeout waits up to 5s for the write lock.

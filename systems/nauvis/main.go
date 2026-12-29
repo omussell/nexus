@@ -3,10 +3,9 @@
 //
 // It reads the gzip-compressed item files (*.json.gz) from an input directory
 // and, for each one, decompresses the payload, validates that it is a single
-// well-formed JSON value, writes it out as a plain .json file with
-// byte-for-byte identical content, and records the DOIs of its items in a
-// SQLite database. Thousands of input files are processed in parallel across a
-// pool of workers.
+// well-formed JSON value, writes each item out as one compacted NDJSON line in
+// a plain .json file, and records the DOIs of its items in a SQLite database.
+// Thousands of input files are processed in parallel across a pool of workers.
 //
 // Three modes are supported:
 //
