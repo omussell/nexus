@@ -1,6 +1,6 @@
 # Crossref Work Schema
 
-Nauvis ingests Crossref "work" records. The JSON that lands in `out/` and the
+Nauvis ingests Crossref "work" records. The JSON that appears in `out/` and the
 raw `data/*.json.gz` downloads are all produced by `api.crossref.org`, and each
 record is a **subset** of the full Crossref deposit XML described by the
 `crossref5.5.0` XSD. This schema validates that JSON shape (not the deposit
