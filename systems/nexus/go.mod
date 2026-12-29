@@ -1,6 +1,6 @@
 module github.com/nexus/nexus
 
-go 1.25.0
+go 1.27.0
 
 require (
 	github.com/duckdb/duckdb-go/v2 v2.20000.0

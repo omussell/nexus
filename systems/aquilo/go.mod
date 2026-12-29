@@ -1,6 +1,6 @@
 module github.com/nexus/aquilo
 
-go 1.25.0
+go 1.27.0
 
 require (
 	github.com/nexus/vulcanus v0.0.0
