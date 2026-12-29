@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nexus/nauvis/internal/store"
@@ -146,5 +150,57 @@ func TestRun_Empty(t *testing.T) {
 	ok, failed, err := Run(context.Background(), inDir, t.TempDir(), openStore(t), 0, log(), Config{})
 	if ok != 0 || failed != 0 || err != nil {
 		t.Fatalf("Run = (%d,%d,%v), want (0,0,nil)", ok, failed, err)
+	}
+}
+
+func TestRun_IntraFileDuplicateMintsOnce(t *testing.T) {
+	var minted []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			CroValue string `json:"cro_value"`
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		minted = append(minted, req.CroValue)
+		mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]string{"croid": "cro-" + strings.ReplaceAll(req.CroValue, "/", "-")})
+	}))
+	defer srv.Close()
+
+	inDir := t.TempDir()
+	writeGz(t, inDir, "0.json.gz", []byte(`{"items":[{"DOI":"10.1/x"},{"DOI":"10.1/x"},{"DOI":"10.1/y"}]}`))
+	outDir := t.TempDir()
+	pqDir := t.TempDir()
+
+	st := openStore(t)
+	if _, failed, err := Run(context.Background(), inDir, outDir, st, 1, log(),
+		Config{CROIDURL: srv.URL, ParquetDir: pqDir}); err != nil || failed != 0 {
+		t.Fatalf("Run = (%v), want no error and no failures", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(minted) != 2 {
+		t.Fatalf("minted = %v, want exactly 10.1/x and 10.1/y once each", minted)
+	}
+	item, err := st.GetByDOI(context.Background(), "10.1/x")
+	if err != nil {
+		t.Fatalf("GetByDOI: %v", err)
+	}
+	if item.Croid != "cro-10.1-x" {
+		t.Fatalf("10.1/x croid = %q, want cro-10.1-x (the inserted occurrence must be minted)", item.Croid)
+	}
+	entries, err := os.ReadDir(pqDir)
+	if err != nil {
+		t.Fatalf("read parquet dir: %v", err)
+	}
+	if len(entries) != 2 {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("parquet files = %v, want 2", names)
 	}
 }

@@ -1,9 +1,8 @@
 // Package ingest runs the Nauvis pipeline: for every input file it extracts
-// the decompressed .json (byte-for-byte unchanged), records the DOIs of its
-// items in the database, mints CROIDs via the CROID service, and optionally
-// writes Parquet files for each DOI. Files are processed in parallel across a
-// pool of workers, sharing a single SQLite writer so the database stays
-// consistent.
+// the items into a compacted NDJSON .json, records the DOIs of its items in
+// the database, mints CROIDs via the CROID service, and optionally writes
+// Parquet files named by CROID. Files are processed in parallel across a pool
+// of workers, sharing a single SQLite writer so the database stays consistent.
 package ingest
 
 import (
@@ -65,8 +64,10 @@ func Run(ctx context.Context, inDir, outDir string, st *store.Store, jobs int, l
 	}
 
 	// Prepare parquet directory if configured.
-	var parquetMu sync.Mutex
 	if cfg.ParquetDir != "" {
+		if cClient == nil {
+			lg.Warn("parquet-dir set without croid-url: parquet files are named by CROID, so none will be written")
+		}
 		if err := os.MkdirAll(cfg.ParquetDir, 0o755); err != nil {
 			return 0, 0, fmt.Errorf("create parquet dir: %w", err)
 		}
@@ -81,7 +82,7 @@ func Run(ctx context.Context, inDir, outDir string, st *store.Store, jobs int, l
 		go func() {
 			defer wg.Done()
 			for inPath := range work {
-				results <- processOne(ctx, inPath, outDir, st, cClient, cfg.ParquetDir, &parquetMu, cfg.IgnoreDupes, lg, cfg)
+				results <- processOne(ctx, inPath, outDir, st, cClient, cfg.ParquetDir, lg)
 			}
 		}()
 	}
@@ -134,7 +135,7 @@ type fileResult struct {
 
 // processOne runs the full pipeline for a single input file.
 func processOne(ctx context.Context, inPath, outDir string, st *store.Store,
-	cClient *client.Client, parquetDir string, parquetMu *sync.Mutex, ignoreDupes bool, lg *slog.Logger, cfg Config,
+	cClient *client.Client, parquetDir string, lg *slog.Logger,
 ) fileResult {
 	name := extract.BaseName(inPath)
 	outPath := filepath.Join(outDir, name)
@@ -149,57 +150,53 @@ func processOne(ctx context.Context, inPath, outDir string, st *store.Store,
 		return fileResult{name: name, outPath: outPath, items: len(dois), dupes: dupes, err: err}
 	}
 
-	// Skip CROID + Parquet work for duplicate items only.
+	// Skip CROID + Parquet work for the duplicate occurrences only. Matching
+	// by index (not by DOI) keeps the occurrence that was inserted when the
+	// same DOI appears more than once in one file.
+	dupeIdx := make(map[int]bool, len(dupes))
+	for _, d := range dupes {
+		dupeIdx[d.Idx] = true
+	}
 	var validDois []string
 	var validItems []json.RawMessage
 	for i, doi := range dois {
-		isDupe := false
-		for _, d := range dupes {
-			if d.Doi == doi {
-				isDupe = true
-				break
-			}
+		if doi == "" || dupeIdx[i] {
+			continue
 		}
-		if !isDupe {
-			validDois = append(validDois, doi)
-			validItems = append(validItems, items[i])
-		}
+		validDois = append(validDois, doi)
+		validItems = append(validItems, items[i])
 	}
 
 	parquetCount := 0
-	if len(validDois) > 0 {
-		for i, doi := range validDois {
-			// Mint CROID
-			var croid string
-			if cClient != nil {
-				var cerr error
-				croid, cerr = cClient.Mint(ctx, doi)
-				if cerr != nil {
-					lg.Error("croid mint: "+cerr.Error()+" for "+doi)
-					continue
-				}
-				// Store CROID in DB for vulcanus to use
-				if sterr := st.RecordCroid(ctx, doi, croid); sterr != nil {
-					lg.Error("store croid: "+sterr.Error()+" for "+doi)
-				}
+	for i, doi := range validDois {
+		// Mint CROID
+		var croid string
+		if cClient != nil {
+			var cerr error
+			croid, cerr = cClient.Mint(ctx, doi)
+			if cerr != nil {
+				lg.Error("croid mint: "+cerr.Error()+" for "+doi)
+				continue
 			}
+			// Store CROID in DB for vulcanus to use
+			if sterr := st.RecordCroid(ctx, doi, croid); sterr != nil {
+				lg.Error("store croid: "+sterr.Error()+" for "+doi)
+			}
+		}
 
-			// Write Parquet file
-			if parquetDir != "" && croid != "" {
-				parquetMu.Lock()
-				pb, perr := parquet.Convert(validItems[i])
-				if perr == nil {
-					pPath := filepath.Join(parquetDir, croid+".parquet")
-					if werr := atomicWrite(pPath, pb, 0o644); werr == nil {
-						parquetCount++
-					} else {
-						lg.Error("write parquet: "+werr.Error()+" for "+doi)
-					}
-				} else {
-					lg.Error("convert parquet: "+perr.Error()+" for "+doi)
-				}
-				parquetMu.Unlock()
+		// Write Parquet file
+		if parquetDir != "" && croid != "" {
+			pb, perr := parquet.Convert(validItems[i])
+			if perr != nil {
+				lg.Error("convert parquet: "+perr.Error()+" for "+doi)
+				continue
 			}
+			pPath := filepath.Join(parquetDir, croid+".parquet")
+			if werr := atomicWrite(pPath, pb, 0o644); werr != nil {
+				lg.Error("write parquet: "+werr.Error()+" for "+doi)
+				continue
+			}
+			parquetCount++
 		}
 	}
 	return fileResult{name: name, outPath: outPath, items: inserted, parquet: parquetCount, dupes: dupes}
