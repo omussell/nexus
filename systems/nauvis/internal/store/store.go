@@ -22,11 +22,14 @@ type Item struct {
 	Croid string `json:"croid,omitempty"`
 }
 
-// Duplicate reports a DOI that was found in more than one file; the database
-// keeps the first file recorded for that DOI.
+// Duplicate reports a DOI that was found in more than one file (or more than
+// once within one file); the database keeps the first file recorded for that
+// DOI. Idx is the position of the duplicate occurrence within the dois slice
+// passed to RecordMany.
 type Duplicate struct {
 	Doi  string
 	File string
+	Idx  int
 }
 
 // Store records items against a SQLite database via the sqlc Generated code.
@@ -45,9 +48,11 @@ func New(d *sql.DB, q *db.Queries) *Store {
 // RecordMany records every (file, doi) pair inside a single transaction so a
 // file's items are stored atomically. A DOI already present in the database is
 // skipped and reported in the returned slice (a DOI appearing in more than one
-// file is the caller's error); insertion of a brand-new DOI that races with a
-// concurrently recorded one is also reported as a duplicate. It returns the
-// duplicates and the number of rows inserted.
+// file, or more than once within one file, is the caller's error); insertion of
+// a brand-new DOI that races with a concurrently recorded one is also reported
+// as a duplicate. Each Duplicate carries the index of the duplicate occurrence
+// within dois, so callers can tell the skipped occurrence apart from the one
+// that was inserted. It returns the duplicates and the number of rows inserted.
 func (s *Store) RecordMany(ctx context.Context, file string, dois []string) (dupes []Duplicate, inserted int, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -60,20 +65,20 @@ func (s *Store) RecordMany(ctx context.Context, file string, dois []string) (dup
 	}()
 
 	q := s.querier.WithTx(tx)
-	for _, doi := range dois {
+	for i, doi := range dois {
 		if doi == "" {
 			continue
 		}
 		doi = pid.Normalize(doi)
 		if _, gerr := q.GetItemByDOI(ctx, doi); gerr == nil {
-			dupes = append(dupes, Duplicate{Doi: doi, File: file})
+			dupes = append(dupes, Duplicate{Doi: doi, File: file, Idx: i})
 			continue
 		} else if !errors.Is(gerr, sql.ErrNoRows) {
 			return nil, 0, fmt.Errorf("record %s: %w", doi, gerr)
 		}
 		if ierr := q.InsertItem(ctx, db.InsertItemParams{File: file, Doi: doi}); ierr != nil {
 			if isUniqueViolation(ierr) {
-				dupes = append(dupes, Duplicate{Doi: doi, File: file})
+				dupes = append(dupes, Duplicate{Doi: doi, File: file, Idx: i})
 				continue
 			}
 			return nil, 0, fmt.Errorf("insert %s: %w", doi, ierr)
@@ -133,13 +138,14 @@ func (s *Store) RecordCroid(ctx context.Context, doi, croid string) error {
 	return tx.Commit()
 }
 
-// isUniqueViolation reports whether err is a SQLite unique-constraint failure
-// (extended error message SQLITE_CONSTRAINT_UNIQUE) or any of the generic
-// UNIQUE-family driver errors.
+// isUniqueViolation reports whether err is a SQLite unique-constraint failure.
+// It matches the "unique constraint" phrase (present in both the extended
+// SQLITE_CONSTRAINT_UNIQUE message and the driver's wrapped form) rather than
+// the generic "constraint failed", which would also catch NOT NULL and
+// foreign-key violations and misreport them as duplicates.
 func isUniqueViolation(err error) bool {
 	if err == nil {
 		return false
 	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unique") || strings.Contains(msg, "sqlite_constraint") || strings.Contains(msg, "constraint failed")
+	return strings.Contains(strings.ToLower(err.Error()), "unique constraint")
 }

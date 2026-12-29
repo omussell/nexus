@@ -53,6 +53,28 @@ func TestRecordMany_DuplicateWithinFile(t *testing.T) {
 	if len(dupes) != 1 {
 		t.Fatalf("dupes = %v, want 1 duplicate", dupes)
 	}
+	if dupes[0].Idx != 1 {
+		t.Fatalf("dupe idx = %d, want 1 (the second occurrence)", dupes[0].Idx)
+	}
+}
+
+func TestRecordMany_DuplicateIndices(t *testing.T) {
+	st := openTestStore(t)
+	// 10.1/a is recorded first in 0.json; both later occurrences (index 2 in
+	// 0.json, index 0 in 1.json) are duplicates, and 10.1/c is fresh.
+	if _, _, err := st.RecordMany(context.Background(), "0.json", []string{"10.1/a", "10.1/b", "10.1/a"}); err != nil {
+		t.Fatalf("first: %v", err)
+	}
+	dupes, inserted, err := st.RecordMany(context.Background(), "0.json", []string{"10.1/x", "10.1/a", "10.1/c"})
+	if err != nil {
+		t.Fatalf("second: %v", err)
+	}
+	if inserted != 2 {
+		t.Fatalf("inserted %d, want 2 (10.1/x, 10.1/c)", inserted)
+	}
+	if len(dupes) != 1 || dupes[0].Idx != 1 || dupes[0].Doi != "10.1/a" {
+		t.Fatalf("dupes = %+v, want one dupe at idx 1 for 10.1/a", dupes)
+	}
 }
 
 func TestRecordMany_SkipsExistingDOIs(t *testing.T) {
@@ -112,10 +134,13 @@ func TestGetByDOI_OnlyFirstFileIsRecorded(t *testing.T) {
 
 func TestIsUniqueViolation(t *testing.T) {
 	cases := map[string]bool{
-		"UNIQUE constraint failed: items.doi":                true,
-		"SQLITE_CONSTRAINT_UNIQUE: UNIQUE constraint failed": true,
-		"sqlite_constraint failed":                           true,
-		"something else":                                     false,
+		"UNIQUE constraint failed: items.doi":                          true,
+		"SQLITE_CONSTRAINT_UNIQUE: UNIQUE constraint failed":           true,
+		"constraint failed: UNIQUE constraint failed: nauvis.doi (2067)": true,
+		"NOT NULL constraint failed: nauvis.doi":                       false,
+		"FOREIGN KEY constraint failed":                                false,
+		"sqlite_constraint failed":                                     false,
+		"something else":                                               false,
 	}
 	for input, want := range cases {
 		if got := isUniqueViolation(errorString(input)); got != want {
