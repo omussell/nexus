@@ -2,7 +2,7 @@
 
 This page explains how the Nauvis program operates, from input on disk to the
 SQLite database it maintains. It assumes you are reading it as companion to the
-[Overview](/index.html); for "what Nauvis is see there.
+[Overview](/index.html); for what Nauvis is, see there.
 
 ## At a glance
 
@@ -10,7 +10,7 @@ Nauvis takes a directory of individually gzip-compressed Crossref snapshot files
 (`*.json.gz`, named as bare integers such as `5.json.gz`), and for each file:
 
 1. decompresses it,
-2. writes the decompressed bytes back unchanged as a plain `.json` file, and
+2. writes each item out as one compacted NDJSON line in a plain `.json` file, and
 3. records the DOIs of its items in a SQLite database.
 
 It then offers the inverse lookup of going the other way: given a DOI, which
@@ -18,9 +18,9 @@ input file first contained it.
 
 Two things distinguish Nauvis from a plain `gunzip` loop:
 
-- **byte-for-byte fidelity** – the output uses `json.Compact` which may reorder
-  or compact fields compared to the raw decompressed payload; every input file
-  has exactly one matching output file; and
+- **one output per input** – every input file has exactly one matching output
+  file; the items are written as compacted NDJSON lines (`json.Compact` per
+  item), not as the raw decompressed payload; and
 - **an index** – it tracks which DOI appears in which file, deduplicating DOIs
   that occur in more than one file.
 
@@ -49,18 +49,17 @@ The pipeline is split into three packages, each with one job.
 2. **Validate** — confirm the bytes are a single, syntactically valid JSON value
    (`json.Valid`). This catches truncated or corrupt payloads before anything is
    written.
-3. **Write** — emit the bytes to the output path using an *atomic write* (write
-   to `out/<n>.json.tmp`, then rename into place`), so a process that is killed
-   mid-file never leaves a half-written `.json`. Note: the output uses
-   `json.Compact` which may reorder/compact fields compared to the raw decompressed
-   payload.
+3. **Write** — emit each item as one compacted NDJSON line (`json.Compact` per
+   item) to the output path using an *atomic write* (write to `out/<n>.json.tmp`,
+   then rename into place), so a process that is killed mid-file never leaves a
+   half-written `.json`. The output is compacted per item, so it differs from
+   the raw decompressed payload.
 4. **Extract** — unmarshal just the `items[].DOI` fields, in input order.
-    The DOIs are returned alongside the raw JSON for each item that has a DOI,
-    allowing downstream parquet conversion without re-reading files from disk.
+   The DOIs are returned alongside the raw JSON for each item that has a DOI,
+   allowing downstream parquet conversion without re-reading files from disk.
 
 `extract.Files(dir)` lists the directory and returns the files it knows how to
-process: anything ending in `.json.gz` or (uncompressed) `.json`. This is what
-lets the same folder hold both the compressed inputs and the example file.
+process: anything ending in `.json.gz`.
 
 The key contract is that the written bytes are valid JSON — Nauvis extracts DOIs
 from the decompressed payload and writes each item as a compacted JSON line. The
@@ -115,9 +114,12 @@ outcome:
   Nauvis and Fulgora, providing a uniform HTTP interface to the CROID service.
 - **Parquet export** — after minting, if `-parquet-dir` is configured, the item's
   JSON is written as `{croid}.parquet` under that directory, named after its
-  CROID.
+  CROID. Parquet files are named by CROID, so `-parquet-dir` without
+  `-croid-url` writes nothing (a warning is logged at startup).
 - **deduplication** — duplicates detected by `store` are logged, and a file that
-  fails to process increments the failure count.
+  fails to process increments the failure count. A DOI that occurs more than
+  once within one file is recorded once; the duplicate occurrence is skipped
+  for CROID/parquet work, matched by its position in the file's DOI list.
 - **result** — on success it logs the output path and the number of items
   actually inserted.
 
@@ -142,19 +144,21 @@ schema is safe to apply repeatedly without migrating.
 
 Single table, single unique key:
 
-| column | type    | constraint | notes |
-|--------|---------|------------|-------|
-| `id`   | TEXT NOT NULL |      | auto-increment primary key |
-| `file` | TEXT    | NOT NULL   | output file the item came from |
-| `doi`  | TEXT    | NOT NULL UNIQUE | one per file; the first inserted stays; indexed on `idx_items_file` |
+| column | type    | constraint             | notes |
+|--------|---------|------------------------|-------|
+| `id`   | INTEGER | PRIMARY KEY AUTOINCREMENT | row id |
+| `file` | TEXT    | NOT NULL               | output file the item came from |
+| `doi`  | TEXT    | NOT NULL UNIQUE        | one per file; the first inserted stays; indexed on `idx_nauvis_file` |
+| `croid`| TEXT    |                        | minted CROID, set after ingest; read by vulcanus |
 
-Because `doi` is unique, cross-file is resolved to the first file `ingest`
-happened to process; concurrent inserters never lose a row.
+Because `doi` is unique, cross-file duplicates resolve to the first file
+`ingest` happened to process; concurrent inserters never lose a row.
 
-The SQL queries live in `db/queries/items.sql` (`InsertItem`, `GetItemByDOI`) and
-are generated into `internal/db` by [sqlc](https://sqlc.dev) (see
-`sqlc.yaml`). The generated code is checked in so the repo is buildable without a
-sqlc install, and the `Querier` interface lets tests swap in a fake.
+The SQL queries live in `db/queries/items.sql` (`InsertItem`, `GetItemByDOI`,
+`UpdateItemCroid`, `GetDOIsWithCroids`) and are generated into `internal/db` by
+[sqlc](https://sqlc.dev) (see `sqlc.yaml`). The generated code is checked in so
+the repo is buildable without a sqlc install, and the `Querier` interface lets
+tests swap in a fake.
 
 The full schema is at `internal/migrate/schema.sql`; see `sqlc.yaml` for how the queries are generated.
 
@@ -189,9 +193,9 @@ go tool sqlc generate          # from the repo root
 
 ## Design notes
 
-- **Round-trip safety over speed.** The whole extract step is built to preserve
-  bytes, not to speed up parsing. There's no value in re-serializing JSON that
-  may already be compact.
+- **Compacted NDJSON over raw bytes.** Each item is written as one
+  `json.Compact` line, so downstream systems can consume items row by row; the
+  output is valid JSON but not byte-identical to the decompressed payload.
 - **`doi` uniqueness is the central invariant.** Everything — dedup, query, the
   "first file wins" promise — hangs off the `UNIQUE` constraint on `doi`.
 - **CROID client is shared across systems.** Nauvis and Fulgora both use the
