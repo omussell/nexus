@@ -14,13 +14,13 @@ To handle the scale of the data, Nauvis runs multiple workers in parallel to qui
 * **Processing:** Converts data into standard, properly formatted JSON files.
 * **Parallelization:** Utilizes multiple workers to handle thousands of files efficiently.
 * **CROID Minting:** Each processed DOI is minted with a CROID via the shared
-  CROID HTTP client (`github.com/nexus/croid/client`). CROIDs are published to
-  RabbitMQ for downstream systems (Vulcanus) to consume.
+  CROID HTTP client (`github.com/nexus/croid/client`). When `-parquet-dir` is
+  configured, each DOI's record is also exported as `{croid}.parquet`.
 
 ## Example Workflow
 
 1. Identify a compressed file (e.g., `5.json.gz`).
 2. Extract and process it into a properly formatted JSON file (`5.json`).
 3. For each DOI in the file, mint a CROID by calling the CROID service.
-4. Publish the CROID event to RabbitMQ.
-5. The resulting JSON file and CROID event are then ready for consumption by other systems in the pipeline.
+4. Export the item as `{croid}.parquet` when `-parquet-dir` is configured.
+5. The JSON files, SQLite DOI index, and Parquet exports are then consumed by downstream systems (Vulcanus).

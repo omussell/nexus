@@ -50,10 +50,10 @@ Two sources are currently registered, each in its own package under
 `internal/source/<name>` so a new contributor can add a source without touching
 the others:
 
-| source            | upstream                                                        | version label          | standardized output                            |
-|-------------------|-----------------------------------------------------------------|------------------------|------------------------------------------------|
-| `ror`             | [ROR data dump](https://zenodo.org/communities/ror-data) (Zenodo) | `vX.X-...` -> `X.X`    | zip unpacked into `output/<version>/`          |
-| `retractionwatch` | [Retraction Watch CSV](https://gitlab.com/crossref/retraction-watch-data) (GitLab) | commit date of the CSV | `output/retractionwatch-<date>.csv`            |
+| source            | upstream                                                        | version label          | standardized output                          |
+|-------------------|-----------------------------------------------------------------|------------------------|----------------------------------------------|
+| `ror`             | [ROR data dump](https://zenodo.org/communities/ror-data) (Zenodo) | `vX.X-...` -> `X.X`    | `output/ror-<version>.json` (NDJSON)         |
+| `retractionwatch` | [Retraction Watch CSV](https://gitlab.com/crossref/retraction-watch-data) (GitLab) | commit date of the CSV | `output/retractionwatch-<date>.json` (NDJSON) |
 
 Each source implements the `Source` interface defined in
 `internal/source/source.go`:
@@ -71,15 +71,15 @@ download never leaves a partial file behind.
 **ROR** queries the Zenodo community API
 (`GET /api/communities/ror-data/records?sort=newest`), takes the newest
 record's newest file, and derives the version from the filename
-(`v1.34-2023-10-12-ror-data.zip` → `1.34`). Processing unpacks the zip into a
-versioned directory, refusing any zip entry that would escape the target
-directory (zip-slip protection).
+(`v1.34-2023-10-12-ror-data.zip` → `1.34`). Processing reads the JSON entry
+of the raw zip, parses the dump, and writes `ror-<version>.json` (NDJSON, one
+organization per line); the dump's CSV entry is not written to the output.
 
 **Retraction Watch** has no explicit version number: the CSV is rewritten in
 place on the `main` branch of the GitLab project. Checking asks the GitLab API
 for the commit that last touched `retraction_watch.csv` and uses its commit
-date (`YYYY-MM-DD`) as the version label. Processing copies the CSV into a
-versioned output file.
+date (`YYYY-MM-DD`) as the version label. Processing parses the CSV into rows
+and writes `retractionwatch-<version>.json` (NDJSON, one row per line).
 
 ### The fetch workflow
 
@@ -119,8 +119,8 @@ result under `output/`, per source:
 
 ```
 <root>/<source>/initial_input/<source>-<version>_<timestamp><ext>   (raw file)
-<root>/<source>/output/<...>                                          (standardized)
-<parquetDir>/{croid}.parquet                                          (Parquet export, if configured)
+<root>/<source>/output/<source>-<version>.json                      (standardized, NDJSON)
+<parquetDir>/{croid}.parquet                                        (Parquet export, if configured)
 ```
 
 The `--root` flag (or `FULGORA_ROOT`) controls where the source tree lives.
@@ -130,7 +130,7 @@ files are written.
 ### The registry
 
 All records live in a SQLite database (default file `fulgora.db`, pure Go
-driver `modernc.org/sqlite`, WAL mode, single writer connection). Three tables
+driver `modernc.org/sqlite`, WAL mode, single writer connection). Two tables
 (defined in `internal/migrate/schema.sql`, applied idempotently on startup):
 
 * `datasets` — one row per collected version of a source: `source`, `version`,
@@ -140,7 +140,6 @@ driver `modernc.org/sqlite`, WAL mode, single writer connection). Three tables
   once.
 * `latest` — one row per source, pointing (via `dataset_id`) at the most recent
   `datasets` row.
-* `versions` — tracks version information for the dataset (schema-stored).
 
 Persistence queries are written in SQL under `db/queries/` and compiled by
 `sqlc` into `internal/db/` (package `db`, generated — do not edit).
@@ -229,6 +228,7 @@ internal/source/ror            ->  ROR (Zenodo) source
 internal/source/retractionwatch->  Retraction Watch (GitLab) source
 internal/sources               ->  the registry: map of name -> constructor
 internal/collect               ->  the fetch workflow (check, skip, download, process, record, mint CROID, export Parquet)
+internal/output                ->  NDJSON writer (JSONFile) used by the sources' Process
 internal/store                 ->  the query/persistence layer
 internal/db                    ->  sqlc-generated code (DO NOT EDIT)
 internal/migrate               ->  schema.sql + Apply()

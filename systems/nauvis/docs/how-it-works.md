@@ -113,9 +113,9 @@ outcome:
 - **CROID minting** — for each DOI processed, the ingest calls the CROID client
   (`github.com/nexus/croid/client`) to mint a CROID. The client is shared across
   Nauvis and Fulgora, providing a uniform HTTP interface to the CROID service.
-- **RabbitMQ publish** — after minting, the CROID event is published to RabbitMQ
-  (exchange: `croid`), enabling downstream consumers like Vulcanus to react
-  to new records.
+- **Parquet export** — after minting, if `-parquet-dir` is configured, the item's
+  JSON is written as `{croid}.parquet` under that directory, named after its
+  CROID.
 - **deduplication** — duplicates detected by `store` are logged, and a file that
   fails to process increments the failure count.
 - **result** — on success it logs the output path and the number of items
@@ -162,16 +162,24 @@ The full schema is at `internal/migrate/schema.sql`; see `sqlc.yaml` for how the
 
 ```
 go run . [-query "DOI"] [-in ./data] [-out ./out] [-db ./nauvis.db] [-jobs N]
+         [-croid-url URL] [-parquet-dir DIR] [-ignore-dupes]
 ```
 
 - **process** (default): `-in` directory of `*.json.gz`, `-out` for the `.json`
   files, `-db` for the SQLite file, `-jobs` for the worker count (defaults to
   `GOMAXPROCS`). Logs `file + output-path` per file; fails non-zero if any file
   fails. `go build` produces the binary that is checked in for a fast warm start.
+  - `-croid-url` (e.g. `http://localhost:9090`): CROID service to mint against;
+    empty disables minting.
+  - `-parquet-dir`: directory to write `{croid}.parquet` exports into; empty
+    disables the export.
+  - `-ignore-dupes`: suppress logging of duplicate DOIs across files.
 - **query** (`-query "DOI"`): looks up a DOI and prints which file holds it, then
   exits `1` if the DOI was not recorded. The built binary is present in the repo
   as a convenience for demos. Run it directly once the DB is populated
   (`./nauvis -query "10.1038/sci.repo01"`) or `go run . -query "<DOI>"`.
+- **serve** (`-serve [-host :8080]`): exposes the DOI lookup as an HTTP service;
+  see the [HTTP server](http-server.md) page.
 
 To rebuild the query after schema changes:
 

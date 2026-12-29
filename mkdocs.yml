@@ -12,15 +12,6 @@ theme:
 
 nav:
   - Home: index.md
-  - Systems:
-    - NAUVIS: "./systems/nauvis"
-    - FULGORA: "./systems/fulgora"
-    - CROID: "./systems/croid"
-    - VULCANUS: "./systems/vulcanus"
-    - GLEBA: "./systems/gleba"
-    - AQUILO: "./systems/aquilo"
-    - NEXUS: "./systems/nexus"
-    - POMUS: "./systems/pomus"
 
 plugins:
   - search

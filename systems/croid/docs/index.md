@@ -49,7 +49,7 @@ Fetches the metadata associated with a specific CROID.
 
 ## Implementation Details
 
-- **Language:** Go 1.25
+- **Language:** Go 1.27
 - **Database:** SQLite (using `modernc.org/sqlite`: a pure-Go, CGO-free driver).
 - **Querying:** `sqlc` generates type-safe database access logic.
 - **Concurrency:** The service is idempotent; concurrent creation requests for the same identity safely return the single existing CROID.
@@ -61,17 +61,19 @@ Other systems mint CROIDs by importing the shared HTTP client package:
 ```go
 import "github.com/nexus/croid/client"
 
-c := client.New("http://localhost:8080")
-minted, err := c.Mint(ctx, client.Identity{
-    Type:     "DOI",
-    Value:    "10.1/paper",
-    System:   "nauvis",
-    Record:   []byte(`{"title":"...","DOI":"10.1/paper"}`),
-})
+// The system name is sent with every mint request.
+c := client.New("http://localhost:8080", "nauvis")
+
+// Mint normalises the DOI (via github.com/nexus/pid) and mints with type "DOI".
+croid, err := c.Mint(ctx, "10.1/paper")
+
+// MintWith mints any type/value pair, e.g. Fulgora's datasets.
+croid, err = c.MintWith(ctx, "dataset", "ror:1.63")
 ```
 
-The client is used by both Nauvis and Fulgora, providing a uniform interface for
-minting CROIDs and publishing them to RabbitMQ.
+The client is used by both Nauvis and Fulgora, providing a uniform HTTP
+interface to the CROID service; minting the same identity twice returns the
+same CROID.
 
 ## Quick Start
 To run the service:
