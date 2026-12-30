@@ -98,10 +98,10 @@ func migrateNauvis(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 
-	// Back-fill from existing record column.
+	// Back-fill from existing record column. DOIs are stored lower-cased.
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE nauvis
-		SET doi = json_extract_string(record, '$.DOI'),
+		SET doi = lower(json_extract_string(record, '$.DOI')),
 			funder_names = json_extract(record, '$.funder[*].name'),
 			affiliation_names = json_extract(record, '$.author[*].affiliation[*].name'),
 			croid = COALESCE(croid, '')
@@ -156,10 +156,10 @@ func migrateRetractionWatch(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 
-	// Back-fill from existing record column.
+	// Back-fill from existing record column. DOIs are stored lower-cased.
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE retractionwatch
-		SET original_paper_doi = json_extract_string(record, '$.OriginalPaperDOI'),
+		SET original_paper_doi = lower(json_extract_string(record, '$.OriginalPaperDOI')),
 			retraction_doi = json_extract_string(record, '$.RetractionDOI')
 		WHERE original_paper_doi IS NULL
 	`); err != nil {

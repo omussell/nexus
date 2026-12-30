@@ -145,20 +145,19 @@ func ingestParquetNauvis(ctx context.Context, tx *sql.Tx, croid, path string, lg
 	}
 
 	// Project typed columns from the parquet file. The nauvis parquet has columns
-	// like doi, title[], author_name[], funder_name[], etc.
-	// funder_name[] and author_name[] are arrays that need to be flattened and
-	// deduplicated for affiliation_names.
+	// like doi, title[], author_name[], funder_name[], etc. DOIs are stored
+	// lower-cased (case-insensitive identifiers).
 	query := `
 		INSERT INTO nauvis (record, croid, doi, funder_names, affiliation_names)
 		SELECT
 			to_json(T),
 			?,
-			T.doi,
+			lower(T.doi),
 			CASE WHEN T.funder_name IS NOT NULL
-				THEN CAST(array_distinct(array_filter(T.funder_name, x -> x IS NOT NULL AND x != '')) AS JSON)
+				THEN CAST(array_distinct(array_filter(T.funder_name, lambda x: x IS NOT NULL AND x != '')) AS JSON)
 				ELSE '[]' END,
 			CASE WHEN T.author_name IS NOT NULL
-				THEN CAST(array_distinct(array_filter(T.author_name, x -> x IS NOT NULL AND x != '')) AS JSON)
+				THEN CAST(array_distinct(array_filter(T.author_name, lambda x: x IS NOT NULL AND x != '')) AS JSON)
 				ELSE '[]' END
 		FROM read_parquet(?) AS T
 	`
@@ -218,12 +217,15 @@ func ingestParquetRetractionWatch(ctx context.Context, tx *sql.Tx, path string, 
 	}
 
 	// Fulgora writes retractionwatch parquet files with denormalized columns
-	// named after the source's fields, so the mapping is direct.
+	// named after the source's fields, so the mapping is direct. DOIs are
+	// stored lower-cased: they are case-insensitive identifiers and the
+	// retractions view and client lookups compare against pid.Normalize'd
+	// input.
 	query := `
 		INSERT INTO retractionwatch (record, original_paper_doi, retraction_doi)
 		SELECT
 			to_json(T),
-			COALESCE(T.original_paper_doi, ''),
+			COALESCE(lower(T.original_paper_doi), ''),
 			COALESCE(T.retraction_doi, '')
 		FROM read_parquet(?) AS T
 	`
@@ -440,7 +442,9 @@ func runNauvis(ctx context.Context, vis *nauvis.Store, outDir, outDB string, use
 	}
 
 	if useParquet {
-		records, err := vis.ParquetFiles(outDir)
+		// Nauvis writes the CROID-named Parquet files into a "parquet"
+		// subdirectory of its data root.
+		records, err := vis.ParquetFiles(filepath.Join(outDir, "parquet"))
 		if err != nil {
 			return 0, fmt.Errorf("list parquet files: %w", err)
 		}
@@ -458,7 +462,7 @@ func runNauvis(ctx context.Context, vis *nauvis.Store, outDir, outDB string, use
 			return 0, fmt.Errorf("lookup croids: %w", err)
 		}
 
-		n, err := ingestNDJSONWithCroids(ctx, tx, outDir, croids, lg)
+		n, err := ingestNDJSONWithCroids(ctx, tx, vis, outDir, croids, lg)
 		if err != nil {
 			return 0, err
 		}
@@ -471,18 +475,21 @@ func runNauvis(ctx context.Context, vis *nauvis.Store, outDir, outDB string, use
 	return total, nil
 }
 
-// ingestNDJSONWithCroids reads all nauvis NDJSON files from outDir, extracts
-// each record's DOI, looks up its CROID from the croids map, and inserts it
-// into the nauvis DuckDB table with denormalized columns.
-func ingestNDJSONWithCroids(ctx context.Context, tx *sql.Tx, outDir string, croids map[string]string, lg *slog.Logger) (int, error) {
-	files, err := os.ReadDir(outDir)
+// ingestNDJSONWithCroids reads every NDJSON file the nauvis registry records
+// (joined against outDir, which is the data root the registry's paths are
+// relative to), extracts each record's DOI, looks up its CROID from the croids
+// map, and inserts it into the nauvis DuckDB table with denormalized columns.
+// DOIs are stored lower-cased: they are case-insensitive identifiers and the
+// retractions view and client lookups compare against pid.Normalize'd input.
+func ingestNDJSONWithCroids(ctx context.Context, tx *sql.Tx, vis *nauvis.Store, outDir string, croids map[string]string, lg *slog.Logger) (int, error) {
+	records, err := vis.Nauvis()
 	if err != nil {
-		return 0, fmt.Errorf("read dir %s: %w", outDir, err)
+		return 0, fmt.Errorf("list nauvis files: %w", err)
 	}
 
 	insertStmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO nauvis (record, croid, doi, funder_names, affiliation_names)
-		VALUES (?, ?, json_extract_string(?, '$.DOI'), json_extract_string(?, '$.funder[*].name'), json_extract_string(?, '$.author[*].affiliation[*].name'))
+		VALUES (?, ?, lower(json_extract_string(?, '$.DOI')), json_extract_string(?, '$.funder[*].name'), json_extract_string(?, '$.author[*].affiliation[*].name'))
 	`)
 	if err != nil {
 		return 0, fmt.Errorf("prepare insert: %w", err)
@@ -490,21 +497,14 @@ func ingestNDJSONWithCroids(ctx context.Context, tx *sql.Tx, outDir string, croi
 	defer insertStmt.Close()
 
 	var total int
-	for _, fi := range files {
-		if fi.Type()&os.ModeType != 0 {
-			continue
-		}
-		if !strings.HasSuffix(fi.Name(), ".json") {
-			continue
-		}
-
-		path := filepath.Join(outDir, fi.Name())
+	for _, rec := range records {
+		path := filepath.Join(outDir, rec.Path)
 		n, err := ingestFileWithCroids(ctx, insertStmt, path, croids)
 		if err != nil {
-			return 0, fmt.Errorf("ingest %s: %w", fi.Name(), err)
+			return 0, fmt.Errorf("ingest %s: %w", rec.Path, err)
 		}
 		total += n
-		lg.Info("ingested NDJSON", "file", fi.Name(), "rows", n)
+		lg.Info("ingested NDJSON", "file", rec.Path, "rows", n)
 	}
 	return total, nil
 }
@@ -626,12 +626,12 @@ func runFulgora(ctx context.Context, store *fulgora.Store, outDir, outDB string,
 				total += n
 			} else {
 				insertStmt, err := tx.PrepareContext(ctx, `
-					INSERT INTO retractionwatch (record, original_paper_doi, retraction_doi)
-					VALUES (?,
-						json_extract_string(?, '$.OriginalPaperDOI'),
-						json_extract_string(?, '$.RetractionDOI')
-					)
-				`)
+				INSERT INTO retractionwatch (record, original_paper_doi, retraction_doi)
+				VALUES (?,
+					lower(json_extract_string(?, '$.OriginalPaperDOI')),
+					json_extract_string(?, '$.RetractionDOI')
+				)
+			`)
 				if err != nil {
 					return 0, fmt.Errorf("prepare retractionwatch insert: %w", err)
 				}
