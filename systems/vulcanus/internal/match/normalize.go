@@ -76,13 +76,15 @@ func norm(s string) string {
 }
 
 // deaccentAndLower converts accented characters to their ASCII equivalent
-// and lowercases the result.
+// and lowercases the result. Lowercasing happens first: the mapping table
+// covers lowercase accented runes only, so an uppercase accented rune
+// (e.g. Á) must be folded before deaccenting runs, or it would survive with
+// its accent.
 func deaccentAndLower(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
-		r = deaccent(r)
-		b.WriteRune(unicode.ToLower(r))
+		b.WriteRune(deaccent(unicode.ToLower(r)))
 	}
 	return b.String()
 }
@@ -116,7 +118,7 @@ func deaccent(r rune) rune {
 var mapping = map[rune]rune{
 	// Latin-1 Supplement
 	0xE0: 'a', 0xE1: 'a', 0xE2: 'a', 0xE3: 'a', 0xE4: 'a', 0xE5: 'a',
-	0xE6: 'c', 0xE7: 'c', 0xE8: 'c', 0xE9: 'e', 0xEA: 'e', 0xEB: 'e',
+	0xE7: 'c', 0xE8: 'c', 0xE9: 'e', 0xEA: 'e', 0xEB: 'e',
 	0xEC: 'i', 0xED: 'i', 0xEE: 'i', 0xEF: 'i',
 	0xF0: 'd', 0xF1: 'n',
 	0xF2: 'o', 0xF3: 'o', 0xF4: 'o', 0xF5: 'o', 0xF6: 'o', 0xF8: 'o',

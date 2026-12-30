@@ -17,6 +17,7 @@ package match
 import (
 	_ "embed"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/nexus/vulcanus/internal/match/country"
@@ -226,7 +227,9 @@ func (c *DuckDBClient) MatchAffiliation(inputData string) []map[string]interface
 	}
 }
 
-// FindCountries finds country codes from a string using fuzzy matching.
+// FindCountries finds country codes from a string using fuzzy matching.  The
+// codes are sorted, so a caller that picks one (MatchRORFunder's country
+// prefilter) gets the same answer on every run.
 func FindCountries(s string, countries []country.Country, strRep *StringRep) []string {
 	codes := make(map[string]bool)
 
@@ -253,6 +256,7 @@ func FindCountries(s string, countries []country.Country, strRep *StringRep) []s
 	for code := range codes {
 		result = append(result, code)
 	}
+	sort.Strings(result)
 	return result
 }
 

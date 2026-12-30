@@ -20,7 +20,9 @@ func Ratio(a, b string) float64 {
 }
 
 // PartialRatio returns the highest Ratio between any substring of the longer
-// string and the shorter string, as a percentage in [0, 100].
+// string and the shorter string, as a percentage in [0, 100]. The window
+// slides over the longer string in runes, so multi-byte characters are never
+// split across windows.
 func PartialRatio(a, b string) float64 {
 	if len(a) < len(b) {
 		a, b = b, a
@@ -28,9 +30,10 @@ func PartialRatio(a, b string) float64 {
 	if len(a) == 0 || len(b) == 0 {
 		return 100.0
 	}
+	ra, rb := []rune(a), []rune(b)
 	best := 0.0
-	for i := 0; i <= len(a)-len(b); i++ {
-		sub := a[i : i+len(b)]
+	for i := 0; i <= len(ra)-len(rb); i++ {
+		sub := string(ra[i : i+len(rb)])
 		s := strutil.Similarity(sub, b, levenshtein)
 		if s > best {
 			best = s
@@ -69,8 +72,9 @@ func FindPartialRatioAlignment(source, target string) PartialRatioAlignment {
 	best := 0.0
 	bestStart := 0
 	bestTarget := ""
-	for i := 0; i <= len(longer)-len(shorter); i++ {
-		sub := longer[i : i+len(shorter)]
+	rl, rs := []rune(longer), []rune(shorter)
+	for i := 0; i <= len(rl)-len(rs); i++ {
+		sub := string(rl[i : i+len(rs)])
 		s := strutil.Similarity(sub, shorter, levenshtein)
 		if s > best {
 			best = s
@@ -78,7 +82,7 @@ func FindPartialRatioAlignment(source, target string) PartialRatioAlignment {
 			bestTarget = sub
 		}
 	}
-	srcStart, srcEnd := bestStart, bestStart+len(shorter)
+	srcStart, srcEnd := bestStart, bestStart+len(rs)
 	if !sourceIsLonger {
 		// The window lies in target; source aligns with it in full.
 		srcStart, srcEnd = 0, len(source)
