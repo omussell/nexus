@@ -22,6 +22,8 @@ const apiJSON = `{
       {
         "id": 8436953,
         "files": [
+          {"key": "v1.34-2023-10-12-ror-data.zip",
+           "links": {"self": "https://example/api/records/8436953/files/v1.34-2023-10-12-ror-data.zip"}},
           {"key": "v1.34-2023-10-12-ror-data.xml",
            "links": {"self": "https://example/api/records/8436953/files/v1.34-2023-10-12-ror-data.xml"}},
           {"key": "v1.34-2023-10-12-ror-data.csv",
@@ -59,13 +61,26 @@ func TestCheckLatest(t *testing.T) {
 	if got.Version != "1.34" {
 		t.Errorf("version = %q, want %q", got.Version, "1.34")
 	}
-	// The newest file is the LAST one attached to the newest record.
-	wantURL := "https://example/api/records/8436953/files/v1.34-2023-10-12-ror-data.csv/content"
+	// The zip dump is picked regardless of its position in the file list.
+	wantURL := "https://example/api/records/8436953/files/v1.34-2023-10-12-ror-data.zip/content"
 	if got.URL != wantURL {
 		t.Errorf("url = %q, want %q", got.URL, wantURL)
 	}
-	if got.Filename != "v1.34-2023-10-12-ror-data.csv" {
+	if got.Filename != "v1.34-2023-10-12-ror-data.zip" {
 		t.Errorf("filename = %q", got.Filename)
+	}
+}
+
+func TestCheckLatestNoZip(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"hits":{"hits":[{"id":1,"files":[{"key":"v1.00-data.csv","links":{"self":"https://example/api/records/1/files/v1.00-data.csv"}}]}]}}`))
+	}))
+	defer srv.Close()
+
+	s := NewWithAPIBase(srv.URL)
+	if _, err := s.CheckLatest(context.Background()); err == nil {
+		t.Fatal("expected an error when the record has no .zip file")
 	}
 }
 

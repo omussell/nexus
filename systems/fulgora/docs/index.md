@@ -70,7 +70,7 @@ download never leaves a partial file behind.
 
 **ROR** queries the Zenodo community API
 (`GET /api/communities/ror-data/records?sort=newest`), takes the newest
-record's newest file, and derives the version from the filename
+record's zip file, and derives the version from the filename
 (`v1.34-2023-10-12-ror-data.zip` → `1.34`). Processing reads the JSON entry
 of the raw zip, parses the dump, and writes `ror-<version>.json` (NDJSON, one
 organization per line); the dump's CSV entry is not written to the output.

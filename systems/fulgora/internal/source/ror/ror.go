@@ -2,8 +2,8 @@
 // Organization Registry) data dump, served by the ror-data Zenodo community.
 //
 // The dump is refreshed at least monthly. CheckLatest asks the Zenodo API for
-// the newest record in the community and the newest file attached to it;
-// Process unpacks the downloaded zip into a versioned output directory.
+// the newest record in the community and its zip file; Process unpacks the
+// downloaded zip into a versioned output directory.
 //
 // See the Zenodo community API:
 //
@@ -89,7 +89,8 @@ type zenodoRecord struct {
 }
 
 // CheckLatest queries the Zenodo community API and returns the newest record's
-// newest file.
+// zip dump file. Process can only unpack the zip, so other file types on the
+// record (csv, xml, json) are not usable and are skipped regardless of order.
 func (s *Source) CheckLatest(ctx context.Context) (*source.Latest, error) {
 	u := s.apiBase + "/api/communities/" + community + "/records?" +
 		url.Values{"q": {}, "sort": {"newest"}}.Encode()
@@ -123,7 +124,10 @@ func (s *Source) CheckLatest(ctx context.Context) (*source.Latest, error) {
 	if len(rec.Files) == 0 {
 		return nil, fmt.Errorf("ror: record %d has no files", len(rec.Files))
 	}
-	file := rec.Files[len(rec.Files)-1] // newest file attached to the record
+	file, ok := findZipFile(rec.Files)
+	if !ok {
+		return nil, fmt.Errorf("ror: newest record has no .zip file among %d files", len(rec.Files))
+	}
 	if dl := file.downloadLink(); dl == "" {
 		return nil, fmt.Errorf("ror: file %q has no download link", file.Key)
 	}
@@ -133,6 +137,18 @@ func (s *Source) CheckLatest(ctx context.Context) (*source.Latest, error) {
 		URL:      file.downloadLink(),
 		Filename: file.Key,
 	}, nil
+}
+
+// findZipFile returns the first file whose key ends in .zip. Process only
+// handles the zip dump, so csv/xml/json entries on the same record are not
+// usable regardless of their position in the list.
+func findZipFile(files []zenodoFile) (zenodoFile, bool) {
+	for _, f := range files {
+		if strings.HasSuffix(strings.ToLower(f.Key), ".zip") {
+			return f, true
+		}
+	}
+	return zenodoFile{}, false
 }
 
 // Process converts the ROR dump (the JSON entry of the raw zip at rawPath)
