@@ -101,16 +101,18 @@ For each requested source, `internal/collect/collect.go` runs:
    dataset via the CROID service, keyed by `dataset:<source>:<version>`.
    The CROID is stored in the `croid` column and logged as part of the result.
 7. **Export Parquet** — if `--parquet-dir` is configured, the standardized
-   output is converted to Parquet format and written as
-   `<parquetDir>/{croid}.parquet` using an atomic write (`.tmp` → rename).
+   output is converted to Parquet format: a consolidated
+   `<root>/<source>/output/<source>-<version>.parquet` is written next to the
+   JSON output (so consumers can derive its path from the recorded output
+   path), and after minting the CROID a `{croid}.parquet` is written into the
+   parquet directory. Both use an atomic write (`.tmp` → rename).
 
    Parquet mapping for each source:
 
-   | source | Parquet struct | key fields |
-   |--------|---------------|------------|
-   | `ror` | `ROROrganization` | `ror_id`, `name`, `type`, `country_code`, `country`, `aliases`, `acronym`, `labels`, `links`, `external_ids`, `establishment_date` |
-   | `retractionwatch` | `RetractionWatchRecord` | `paper_title`, `author`, `journal`, `original_paper_doi`, `retraction_doi`, `retraction_type`, `retraction_reason`, `retraction_date` |
-   | other | `Record` | `data` (raw JSON) |
+   | source | Parquet struct | columns |
+   |--------|---------------|---------|
+   | `ror` | `ROROrganization` | `ror_id`, `name` (ror_display name, falling back to label), `country` (country code), `status`, `names` (all name values), `types`, `aliases`, `acronym`, `labels`, `links` (URLs), `external_ids` (type → id), `established` (year) |
+   | `retractionwatch` | `RetractionWatchRecord` | `article_type`, `author`, `country`, `institution`, `journal`, `notes`, `original_paper_doi`, `original_paper_date`, `paper_title` (CSV `Title`), `retraction_date`, `retraction_doi`, `retraction_reason` (CSV `Reason`), `retraction_type` (CSV `RetractionNature`) |
 
 ### Storage layout
 
@@ -120,7 +122,8 @@ result under `output/`, per source:
 ```
 <root>/<source>/initial_input/<source>-<version>_<timestamp><ext>   (raw file)
 <root>/<source>/output/<source>-<version>.json                      (standardized, NDJSON)
-<parquetDir>/{croid}.parquet                                        (Parquet export, if configured)
+<root>/<source>/output/<source>-<version>.parquet                   (consolidated Parquet export)
+<parquetDir>/{croid}.parquet                                        (CROID-named Parquet export, if configured)
 ```
 
 The `--root` flag (or `FULGORA_ROOT`) controls where the source tree lives.

@@ -34,7 +34,7 @@ func (f *fakeSource) Process(ctx context.Context, version, rawPath, outRoot stri
 	if err := os.MkdirAll(outRoot, 0o755); err != nil {
 		return "", err
 	}
-	out := filepath.Join(outRoot, f.name+"-"+version)
+	out := filepath.Join(outRoot, f.name+"-"+version+".json")
 	if err := os.WriteFile(out, []byte("processed"), 0o644); err != nil {
 		return "", err
 	}
@@ -155,5 +155,36 @@ func TestCollectDownloadFailureLeavesNoFile(t *testing.T) {
 	// Ensure nothing was recorded for this source.
 	if _, err := s.Latest(context.Background(), "faildl"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("expected sql.ErrNoRows, got %v", err)
+	}
+}
+
+func TestCollectWritesParquetBesideOutput(t *testing.T) {
+	dl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("filebytes"))
+	}))
+	defer dl.Close()
+
+	src := &fakeSource{
+		name:   "pq",
+		latest: &source.Latest{Version: "1.0", URL: dl.URL + "/v1.0.zip", Filename: "v1.0.zip"},
+	}
+	root := t.TempDir()
+	s := openStore(t)
+
+	res, err := Collect(context.Background(), src, s, root, filepath.Join(root, "parquet"), nil)
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+
+	// The consolidated parquet lands next to the JSON output, where
+	// vulcanus derives its path from the recorded output path.
+	want := filepath.Join(filepath.Dir(res.Output), "pq-1.0.parquet")
+	if _, err := os.Stat(want); err != nil {
+		t.Fatalf("consolidated parquet missing at %s: %v", want, err)
+	}
+
+	// With no CROID client, nothing is written into the parquet dir.
+	if entries, err := os.ReadDir(filepath.Join(root, "parquet")); err == nil && len(entries) != 0 {
+		t.Fatalf("parquet dir should be empty without a CROID client, got %v", entries)
 	}
 }

@@ -200,7 +200,8 @@ record, the raw JSON document preserved as-is:
 
 When ingesting via Parquet (`-parquet`), the source files have 31 typed columns
 for Nauvis (DOI, title, author_name[], funder_name[], etc.) and source-specific
-schemas for Fulgora (e.g. ROR organizations with ror_id, name, type, country, etc.).
+schemas for Fulgora (e.g. ROR organizations with ror_id, name, country, status,
+names, etc.).
 DuckDB's `read_parquet()` efficiently reads these columns, and `to_json(row(*))`
 converts each row back to a JSON string that matches the existing `record JSON`
 column schema.

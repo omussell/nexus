@@ -38,7 +38,8 @@ result under `output/`, per source:
 ```
 <root>/<source>/initial_input/<source>-<version>_<timestamp><ext>   (raw file)
 <root>/<source>/output/<...>                                          (standardized)
-<parquetDir>/{croid}.parquet                                          (Parquet export, if configured)
+<root>/<source>/output/<source>-<version>.parquet                    (consolidated Parquet export)
+<parquetDir>/{croid}.parquet                                          (CROID-named Parquet export, if configured)
 ```
 
 The `--root` flag (or `FULGORA_ROOT`) controls where this tree lives.

@@ -139,7 +139,8 @@ func RunFiltered(ctx context.Context, s *store.Store, rawRoot, parquetDir string
 // initial_input and the standardized output under rawRoot/<source>/output.
 //
 // If croidClient is non-nil, a CROID is minted for the newly recorded dataset.
-// If parquetDir is non-empty, a Parquet file is written for the dataset.
+// If parquetDir is non-empty, a consolidated Parquet file is written next to
+// the JSON output, and a CROID-named Parquet file is written into parquetDir.
 func Collect(ctx context.Context, src source.Source, s *store.Store, rawRoot, parquetDir string, croidClient *client.Client) (*Result, error) {
 	latest, err := src.CheckLatest(ctx)
 	if err != nil {
@@ -207,13 +208,15 @@ func Collect(ctx context.Context, src source.Source, s *store.Store, rawRoot, pa
 		return nil, fmt.Errorf("collect: %s: record %s: %w", src.Name(), latest.Version, err)
 	}
 
-	// Write consolidated Parquet file alongside the JSON output.
+	// Write consolidated Parquet file alongside the JSON output, so consumers
+	// can derive its path from the recorded output path (vulcanus does).
 	if parquetDir != "" {
 		pb, err := convertForSource(src, outPath)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "collect: %s: convert parquet %s: %v\n", src.Name(), outPath, err)
 		} else if pb != nil {
-			if _, err := writeParquetBytes(pb, rawRoot, strings.TrimSuffix(filepath.Base(outPath), filepath.Ext(outPath))+".parquet"); err != nil {
+			name := strings.TrimSuffix(filepath.Base(outPath), filepath.Ext(outPath)) + ".parquet"
+			if _, err := writeParquetBytes(pb, filepath.Dir(outPath), name); err != nil {
 				fmt.Fprintf(os.Stderr, "collect: %s: write consolidated parquet %s: %v\n", src.Name(), outPath, err)
 			}
 		}

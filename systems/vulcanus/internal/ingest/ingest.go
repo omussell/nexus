@@ -183,42 +183,21 @@ func ingestParquetRor(ctx context.Context, tx *sql.Tx, path string, lg *slog.Log
 		return 0, fmt.Errorf("count parquet %s: %w", path, err)
 	}
 
-	// ROR parquet files have columns like ror_id, name, country, status, etc.
-	// We need to extract the names array - ROR typically stores names as a JSON
-	// object with type/value fields, but the parquet might have a simpler structure.
-	// We extract from the record column and also try direct column access.
+	// Fulgora writes ROR parquet files with one denormalized column per
+	// field (ror_id, name, country, status, names, ...), so the mapping is
+	// direct.
 	query := `
 		INSERT INTO ror (record, ror_id, country, status, names)
 		SELECT
 			to_json(T),
-			COALESCE(T.ror_id, T.id, ''),
-			COALESCE(T.country, json_extract_string(T, '$.locations[0].geonames_details.country_code')),
-			COALESCE(T.status, json_extract_string(T, '$.status')),
-			COALESCE(
-				-- Try direct names column (parquet may have it as array or JSON)
-				CAST(T.names AS JSON),
-				-- Fall back to extracting from JSON if available
-				CAST(json_extract(T, '$.names[*].value') AS JSON)
-			)
+			COALESCE(T.ror_id, ''),
+			COALESCE(T.country, ''),
+			COALESCE(T.status, ''),
+			COALESCE(CAST(T.names AS JSON), '[]'::JSON)
 		FROM read_parquet(?) AS T
 	`
-	_, err = tx.ExecContext(ctx, query, path)
-	if err != nil {
-		// Fall back to record-based extraction if the direct column access fails
-		query = `
-			INSERT INTO ror (record, ror_id, country, status, names)
-			SELECT
-				to_json(T),
-				json_extract_string(T, '$.id'),
-				COALESCE(json_extract_string(T, '$.locations[0].geonames_details.country_code'), ''),
-				COALESCE(json_extract_string(T, '$.status'), ''),
-				CAST(json_extract(T, '$.names[*].value') AS JSON)
-			FROM read_parquet(?) AS T
-		`
-		_, err = tx.ExecContext(ctx, query, path)
-		if err != nil {
-			return 0, fmt.Errorf("insert parquet ror %s: %w", path, err)
-		}
+	if _, err := tx.ExecContext(ctx, query, path); err != nil {
+		return 0, fmt.Errorf("insert parquet ror %s: %w", path, err)
 	}
 
 	lg.Info("ingested parquet ror", "file", path, "rows", count)
@@ -238,29 +217,18 @@ func ingestParquetRetractionWatch(ctx context.Context, tx *sql.Tx, path string, 
 		return 0, fmt.Errorf("count parquet %s: %w", path, err)
 	}
 
+	// Fulgora writes retractionwatch parquet files with denormalized columns
+	// named after the source's fields, so the mapping is direct.
 	query := `
 		INSERT INTO retractionwatch (record, original_paper_doi, retraction_doi)
 		SELECT
 			to_json(T),
-			COALESCE(T.OriginalPaperDOI, json_extract_string(T, '$.OriginalPaperDOI'), ''),
-			COALESCE(T.RetractionDOI, json_extract_string(T, '$.RetractionDOI'), '')
+			COALESCE(T.original_paper_doi, ''),
+			COALESCE(T.retraction_doi, '')
 		FROM read_parquet(?) AS T
 	`
-	_, err = tx.ExecContext(ctx, query, path)
-	if err != nil {
-		// Fall back to record-based extraction
-		query = `
-			INSERT INTO retractionwatch (record, original_paper_doi, retraction_doi)
-			SELECT
-				to_json(T),
-				COALESCE(json_extract_string(T, '$.OriginalPaperDOI'), ''),
-				COALESCE(json_extract_string(T, '$.RetractionDOI'), '')
-			FROM read_parquet(?) AS T
-		`
-		_, err = tx.ExecContext(ctx, query, path)
-		if err != nil {
-			return 0, fmt.Errorf("insert parquet retractionwatch %s: %w", path, err)
-		}
+	if _, err := tx.ExecContext(ctx, query, path); err != nil {
+		return 0, fmt.Errorf("insert parquet retractionwatch %s: %w", path, err)
 	}
 
 	lg.Info("ingested parquet retractionwatch", "file", path, "rows", count)
