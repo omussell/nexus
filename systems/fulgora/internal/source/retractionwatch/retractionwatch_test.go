@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/parquet-go/parquet-go"
 )
 
 const commitsJSON = `[
@@ -189,28 +193,27 @@ func TestProcessRejectsBadVersion(t *testing.T) {
 
 func TestConvertParquetRetractionWatchJSONArray(t *testing.T) {
 	s := New()
-	jsonArr := `[{"ArticleType":"retraction","Author":"Doe","Country":"US","Institution":"Uni","Journal":"J1","Notes":"test","OriginalPaperDOI":"10.1/1","OriginalPaperDate":"2020-01-01","PaperTitle":"A","PublishedRetractionDOI":"10.1/2","RetractionDate":"2021-01-01","RetractionDOI":"10.1/3","RetractionReason":"error","RetractionType":"retraction"}]`
+	// Current retraction_watch.csv column names: Title, Reason, RetractionNature.
+	jsonArr := `[{"ArticleType":"Research Article;","Author":"Doe, J","Country":"US","Institution":"Uni","Journal":"J1","Notes":"test","OriginalPaperDOI":"10.1/orig","OriginalPaperDate":"2020-01-01","Title":"A Study","RetractionDate":"2021-01-01","RetractionDOI":"10.1/retr","Reason":"Error in Analyses","RetractionNature":"Retraction"}]`
 
 	pb, err := s.ConvertParquet([]byte(jsonArr))
 	if err != nil {
 		t.Fatalf("ConvertParquet: %v", err)
 	}
-	if len(pb) == 0 {
-		t.Fatal("expected non-empty Parquet bytes")
-	}
+	rows := readParquetRows(t, pb)
+	assertRecordMapped(t, rows)
 }
 
 func TestConvertParquetRetractionWatchNDJSON(t *testing.T) {
 	s := New()
-	ndjson := `{"ArticleType":"retraction","Author":"Doe","Country":"US","Institution":"Uni","Journal":"J1","Notes":"test","OriginalPaperDOI":"10.1/1","OriginalPaperDate":"2020-01-01","PaperTitle":"A","PublishedRetractionDOI":"10.1/2","RetractionDate":"2021-01-01","RetractionDOI":"10.1/3","RetractionReason":"error","RetractionType":"retraction"}` + "\n"
+	ndjson := `{"ArticleType":"Research Article;","Author":"Doe, J","Country":"US","Institution":"Uni","Journal":"J1","Notes":"test","OriginalPaperDOI":"10.1/orig","OriginalPaperDate":"2020-01-01","Title":"A Study","RetractionDate":"2021-01-01","RetractionDOI":"10.1/retr","Reason":"Error in Analyses","RetractionNature":"Retraction"}` + "\n"
 
 	pb, err := s.ConvertParquet([]byte(ndjson))
 	if err != nil {
 		t.Fatalf("ConvertParquet: %v", err)
 	}
-	if len(pb) == 0 {
-		t.Fatal("expected non-empty Parquet bytes")
-	}
+	rows := readParquetRows(t, pb)
+	assertRecordMapped(t, rows)
 }
 
 func TestConvertParquetRetractionWatchEmpty(t *testing.T) {
@@ -221,5 +224,54 @@ func TestConvertParquetRetractionWatchEmpty(t *testing.T) {
 	}
 	if pb != nil {
 		t.Fatal("expected nil for empty input")
+	}
+}
+
+// assertRecordMapped checks that the CSV-named keys landed on the right
+// Parquet fields.
+func assertRecordMapped(t *testing.T, rows []RetractionWatchRecord) {
+	t.Helper()
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1", len(rows))
+	}
+	r := rows[0]
+	if r.PaperTitle != "A Study" {
+		t.Errorf("paper_title = %q, want the Title column", r.PaperTitle)
+	}
+	if r.RetractionReason != "Error in Analyses" {
+		t.Errorf("retraction_reason = %q, want the Reason column", r.RetractionReason)
+	}
+	if r.RetractionType != "Retraction" {
+		t.Errorf("retraction_type = %q, want the RetractionNature column", r.RetractionType)
+	}
+	if r.OriginalPaperDOI != "10.1/orig" || r.RetractionDOI != "10.1/retr" {
+		t.Errorf("dois = %q / %q", r.OriginalPaperDOI, r.RetractionDOI)
+	}
+	if r.ArticleType != "Research Article;" || r.Author != "Doe, J" || r.Country != "US" {
+		t.Errorf("row = %+v", r)
+	}
+	if r.Institution != "Uni" || r.Journal != "J1" || r.Notes != "test" {
+		t.Errorf("row = %+v", r)
+	}
+	if r.OriginalPaperDate != "2020-01-01" || r.RetractionDate != "2021-01-01" {
+		t.Errorf("row = %+v", r)
+	}
+}
+
+// readParquetRows decodes Parquet bytes back into rows.
+func readParquetRows(t *testing.T, pb []byte) []RetractionWatchRecord {
+	t.Helper()
+	r := parquet.NewReader(bytes.NewReader(pb))
+	var rows []RetractionWatchRecord
+	for {
+		var row RetractionWatchRecord
+		err := r.Read(&row)
+		if errors.Is(err, io.EOF) {
+			return rows
+		}
+		if err != nil {
+			t.Fatalf("read parquet: %v", err)
+		}
+		rows = append(rows, row)
 	}
 }

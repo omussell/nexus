@@ -187,25 +187,47 @@ func parseCSV(path string) ([]string, [][]string, error) {
 	return cols, records[1:], nil
 }
 
-// RetractionWatchRecord captures fields from a retraction watch entry.
+// RetractionWatchRecord captures fields from a retraction watch entry. The
+// JSON keys are the current retraction_watch.csv column names: the title
+// column is "Title", the reason "Reason", and the retraction type
+// "RetractionNature".
 type RetractionWatchRecord struct {
-	ArticleType            string `parquet:"article_type,optional"`
-	Author                 string `parquet:"author,optional"`
-	Country                string `parquet:"country,optional"`
-	Institution            string `parquet:"institution,optional"`
-	Journal                string `parquet:"journal,optional"`
-	Notes                  string `parquet:"notes,optional"`
-	OriginalPaperDOI       string `parquet:"original_paper_doi,optional"`
-	OriginalPaperDate      string `parquet:"original_paper_date,optional"`
-	PaperTitle             string `parquet:"paper_title,optional"`
-	PublishedRetractionDOI string `parquet:"published_retraction_doi,optional"`
-	RetractionDate         string `parquet:"retraction_date,optional"`
-	RetractionDOI          string `parquet:"retraction_doi,optional"`
-	RetractionReason       string `parquet:"retraction_reason,optional"`
-	RetractionType         string `parquet:"retraction_type,optional"`
+	ArticleType       string `parquet:"article_type,optional"`
+	Author            string `parquet:"author,optional"`
+	Country           string `parquet:"country,optional"`
+	Institution       string `parquet:"institution,optional"`
+	Journal           string `parquet:"journal,optional"`
+	Notes             string `parquet:"notes,optional"`
+	OriginalPaperDOI  string `parquet:"original_paper_doi,optional"`
+	OriginalPaperDate string `parquet:"original_paper_date,optional"`
+	PaperTitle        string `parquet:"paper_title,optional"`
+	RetractionDate    string `parquet:"retraction_date,optional"`
+	RetractionDOI     string `parquet:"retraction_doi,optional"`
+	RetractionReason  string `parquet:"retraction_reason,optional"`
+	RetractionType    string `parquet:"retraction_type,optional"`
 }
 
-// ConvertParquet converts the RetractionWatch NDJSON or JSON-array output to Parquet bytes.
+// recordFrom maps one NDJSON object (keyed by CSV column name) onto a row.
+func recordFrom(obj map[string]json.RawMessage) RetractionWatchRecord {
+	return RetractionWatchRecord{
+		ArticleType:       strField(obj, "ArticleType"),
+		Author:            strField(obj, "Author"),
+		Country:           strField(obj, "Country"),
+		Institution:       strField(obj, "Institution"),
+		Journal:           strField(obj, "Journal"),
+		Notes:             strField(obj, "Notes"),
+		OriginalPaperDOI:  strField(obj, "OriginalPaperDOI"),
+		OriginalPaperDate: strField(obj, "OriginalPaperDate"),
+		PaperTitle:        strField(obj, "Title"),
+		RetractionDate:    strField(obj, "RetractionDate"),
+		RetractionDOI:     strField(obj, "RetractionDOI"),
+		RetractionReason:  strField(obj, "Reason"),
+		RetractionType:    strField(obj, "RetractionNature"),
+	}
+}
+
+// ConvertParquet converts the RetractionWatch NDJSON or JSON-array output to
+// Parquet bytes. Objects are keyed by retraction_watch.csv column names.
 func (s *Source) ConvertParquet(data []byte) ([]byte, error) {
 	// Try JSON array first.
 	var rawArray []json.RawMessage
@@ -216,23 +238,7 @@ func (s *Source) ConvertParquet(data []byte) ([]byte, error) {
 			if err := json.Unmarshal(raw, &obj); err != nil {
 				continue
 			}
-			r := RetractionWatchRecord{
-				ArticleType:            strField(obj, "ArticleType"),
-				Author:                 strField(obj, "Author"),
-				Country:                strField(obj, "Country"),
-				Institution:            strField(obj, "Institution"),
-				Journal:                strField(obj, "Journal"),
-				Notes:                  strField(obj, "Notes"),
-				OriginalPaperDOI:       strField(obj, "OriginalPaperDOI"),
-				OriginalPaperDate:      strField(obj, "OriginalPaperDate"),
-				PaperTitle:             strField(obj, "PaperTitle"),
-				PublishedRetractionDOI: strField(obj, "PublishedRetractionDOI"),
-				RetractionDate:         strField(obj, "RetractionDate"),
-				RetractionDOI:          strField(obj, "RetractionDOI"),
-				RetractionReason:       strField(obj, "RetractionReason"),
-				RetractionType:         strField(obj, "RetractionType"),
-			}
-			rows = append(rows, r)
+			rows = append(rows, recordFrom(obj))
 		}
 		if len(rows) == 0 {
 			return nil, nil
@@ -252,23 +258,7 @@ func (s *Source) ConvertParquet(data []byte) ([]byte, error) {
 		if err := json.Unmarshal(line, &obj); err != nil {
 			continue
 		}
-		r := RetractionWatchRecord{
-			ArticleType:            strField(obj, "ArticleType"),
-			Author:                 strField(obj, "Author"),
-			Country:                strField(obj, "Country"),
-			Institution:            strField(obj, "Institution"),
-			Journal:                strField(obj, "Journal"),
-			Notes:                  strField(obj, "Notes"),
-			OriginalPaperDOI:       strField(obj, "OriginalPaperDOI"),
-			OriginalPaperDate:      strField(obj, "OriginalPaperDate"),
-			PaperTitle:             strField(obj, "PaperTitle"),
-			PublishedRetractionDOI: strField(obj, "PublishedRetractionDOI"),
-			RetractionDate:         strField(obj, "RetractionDate"),
-			RetractionDOI:          strField(obj, "RetractionDOI"),
-			RetractionReason:       strField(obj, "RetractionReason"),
-			RetractionType:         strField(obj, "RetractionType"),
-		}
-		rows = append(rows, r)
+		rows = append(rows, recordFrom(obj))
 	}
 
 	if len(rows) == 0 {
