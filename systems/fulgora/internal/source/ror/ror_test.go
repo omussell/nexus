@@ -2,14 +2,18 @@ package ror
 
 import (
 	"archive/zip"
-	"context"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/parquet-go/parquet-go"
 )
 
 const apiJSON = `{
@@ -164,14 +168,64 @@ func TestCheckLatestMalformedJSON(t *testing.T) {
 
 func TestConvertParquetROR(t *testing.T) {
 	s := New()
-	ndjson := `{"id":"https://ror.org/0001","name":"Alpha University","type":"education","country":{"code":"US","name":"United States"},"aliases":["Alpha U"],"acronym":"AU","labels":[{"label":"Research"}],"links":["https://ror.org/0001"],"external_ids":{"Crossref":{"id":"10.13039/00000001"}},"establishment_date":"1900-01-01"}` + "\n" + `{"id":"https://ror.org/0002","name":"Beta Institute"}`
+	// Real ROR dump record shape: names[] of {value, types, lang}, country
+	// under locations[0].geonames_details, links[] of {type, value},
+	// external_ids[] of {type, all, preferred}, integer established.
+	ndjson := `{"id":"https://ror.org/02d439m40","names":[{"value":"UMHRI","types":["acronym"],"lang":null},{"value":"University Mental Health Research Institute","types":["ror_display","label"],"lang":"en"}],"types":["education"],"status":"active","locations":[{"geonames_details":{"country_code":"GR","country_name":"Greece"}}],"links":[{"type":"website","value":"https://www.epipsi.gr/"}],"external_ids":[{"type":"grid","all":["grid.1088.1"],"preferred":"grid.1088.1"},{"type":"isni","all":["0000 0004 0622 6844"],"preferred":null}],"established":1989}` + "\n" +
+		`{"id":"https://ror.org/00000002","names":[{"value":"Beta Institute","types":["label"],"lang":"en"}],"status":"active"}`
 
 	pb, err := s.ConvertParquet([]byte(ndjson))
 	if err != nil {
 		t.Fatalf("ConvertParquet: %v", err)
 	}
-	if len(pb) == 0 {
-		t.Fatal("expected non-empty Parquet bytes")
+	rows := readParquetRows(t, pb)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d, want 2", len(rows))
+	}
+
+	r0 := rows[0]
+	if r0.ID != "https://ror.org/02d439m40" {
+		t.Errorf("ror_id = %q", r0.ID)
+	}
+	if r0.Name != "University Mental Health Research Institute" {
+		t.Errorf("name = %q, want the ror_display name", r0.Name)
+	}
+	if r0.Country != "GR" {
+		t.Errorf("country = %q, want GR", r0.Country)
+	}
+	if r0.Status != "active" {
+		t.Errorf("status = %q", r0.Status)
+	}
+	if len(r0.Names) != 2 || r0.Names[0] != "UMHRI" || r0.Names[1] != "University Mental Health Research Institute" {
+		t.Errorf("names = %v", r0.Names)
+	}
+	if r0.Acronym != "UMHRI" {
+		t.Errorf("acronym = %q", r0.Acronym)
+	}
+	if len(r0.Labels) != 1 || r0.Labels[0] != "University Mental Health Research Institute" {
+		t.Errorf("labels = %v", r0.Labels)
+	}
+	if len(r0.Types) != 1 || r0.Types[0] != "education" {
+		t.Errorf("types = %v", r0.Types)
+	}
+	if len(r0.Links) != 1 || r0.Links[0] != "https://www.epipsi.gr/" {
+		t.Errorf("links = %v", r0.Links)
+	}
+	if r0.ExternalIDs["grid"] != "grid.1088.1" || r0.ExternalIDs["isni"] != "0000 0004 0622 6844" {
+		t.Errorf("external_ids = %v", r0.ExternalIDs)
+	}
+	if r0.Established != 1989 {
+		t.Errorf("established = %d", r0.Established)
+	}
+
+	// The second record has only a label name: it becomes the display name,
+	// and the missing fields stay empty.
+	r1 := rows[1]
+	if r1.Name != "Beta Institute" {
+		t.Errorf("name = %q, want the label name", r1.Name)
+	}
+	if r1.Country != "" || r1.Status != "active" || r1.Established != 0 {
+		t.Errorf("row 1 = %+v", r1)
 	}
 }
 
@@ -183,6 +237,24 @@ func TestConvertParquetROREmpty(t *testing.T) {
 	}
 	if pb != nil {
 		t.Fatal("expected nil for empty input")
+	}
+}
+
+// readParquetRows decodes Parquet bytes back into rows.
+func readParquetRows(t *testing.T, pb []byte) []ROROrganization {
+	t.Helper()
+	r := parquet.NewReader(bytes.NewReader(pb))
+	var rows []ROROrganization
+	for {
+		var row ROROrganization
+		err := r.Read(&row)
+		if errors.Is(err, io.EOF) {
+			return rows
+		}
+		if err != nil {
+			t.Fatalf("read parquet: %v", err)
+		}
+		rows = append(rows, row)
 	}
 }
 

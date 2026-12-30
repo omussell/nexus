@@ -219,22 +219,30 @@ func zipOpenEntry(zipPath string, keep func(string) bool) (io.ReadCloser, error)
 	return nil, fmt.Errorf("ror: no matching entry in %s", zipPath)
 }
 
-// ROROrganization captures the most important fields from a ROR organization record.
+// ROROrganization captures the most important fields from a ROR organization
+// record. The column names match what vulcanus denormalizes into its ror
+// table (ror_id, country, status, names).
 type ROROrganization struct {
-	ID                string            `parquet:"ror_id,optional"`
-	Name              string            `parquet:"name,optional"`
-	Type              string            `parquet:"type,optional"`
-	CountryCode       string            `parquet:"country_code,optional"`
-	Country           string            `parquet:"country,optional"`
-	Aliases           []string          `parquet:"aliases"`
-	Acronym           string            `parquet:"acronym,optional"`
-	Labels            []string          `parquet:"labels"`
-	Links             []string          `parquet:"links"`
-	ExternalIDs       map[string]string `parquet:"external_ids,optional"`
-	EstablishmentDate string            `parquet:"establishment_date,optional"`
+	ID          string            `parquet:"ror_id,optional"`
+	Name        string            `parquet:"name,optional"`
+	Country     string            `parquet:"country,optional"`
+	Status      string            `parquet:"status,optional"`
+	Names       []string          `parquet:"names"`
+	Types       []string          `parquet:"types"`
+	Aliases     []string          `parquet:"aliases"`
+	Acronym     string            `parquet:"acronym,optional"`
+	Labels      []string          `parquet:"labels"`
+	Links       []string          `parquet:"links"`
+	ExternalIDs map[string]string `parquet:"external_ids"`
+	Established int64             `parquet:"established,optional"`
 }
 
-// ConvertParquet converts the ROR NDJSON output to Parquet bytes.
+// ConvertParquet converts the ROR NDJSON output to Parquet bytes. The NDJSON
+// lines are raw ROR dump records: names is an array of {value, types, lang}
+// objects, the country code lives under locations[0].geonames_details, links
+// is an array of {type, value} objects, external_ids an array of
+// {type, all, preferred} objects, and the founding year is the integer
+// "established".
 func (s *Source) ConvertParquet(data []byte) ([]byte, error) {
 	// Parse NDJSON (one JSON object per line).
 	lines := bytes.Split(data, []byte{'\n'})
@@ -256,34 +264,7 @@ func (s *Source) ConvertParquet(data []byte) ([]byte, error) {
 		if err := json.Unmarshal(raw, &obj); err != nil {
 			continue
 		}
-
-		r := ROROrganization{
-			ID:   strField(obj, "id"),
-			Name: strField(obj, "name"),
-			Type: strField(obj, "type"),
-		}
-
-		r.CountryCode = strField(obj, "country.code")
-		r.Country = strField(obj, "country.name")
-		r.Aliases = strArray(obj, "aliases")
-
-		if v := strField(obj, "acronym"); v != "" {
-			r.Acronym = v
-		}
-
-		r.Labels = strArray(obj, "labels")
-		r.Links = strArray(obj, "links")
-
-		if v := strField(obj, "establishment_date"); v != "" {
-			r.EstablishmentDate = v
-		}
-
-		externalIDs := strMap(obj, "external_ids")
-		if len(externalIDs) > 0 {
-			r.ExternalIDs = externalIDs
-		}
-
-		rows = append(rows, r)
+		rows = append(rows, orgFrom(obj))
 	}
 
 	if len(rows) == 0 {
@@ -292,7 +273,132 @@ func (s *Source) ConvertParquet(data []byte) ([]byte, error) {
 	return marshalRows(rows)
 }
 
-// strField, strArray, strMap are shared helpers used by ConvertParquet and tests.
+// dumpName is one entry of a ROR record's names array.
+type dumpName struct {
+	Value string   `json:"value"`
+	Types []string `json:"types"`
+}
+
+// dumpLocation is one entry of a ROR record's locations array; only the first
+// location's country code is kept.
+type dumpLocation struct {
+	GeonamesDetails struct {
+		CountryCode string `json:"country_code"`
+	} `json:"geonames_details"`
+}
+
+// dumpLink is one entry of a ROR record's links array.
+type dumpLink struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+// dumpExternalID is one entry of a ROR record's external_ids array. A null
+// "preferred" unmarshals to the empty string.
+type dumpExternalID struct {
+	Type      string   `json:"type"`
+	All       []string `json:"all"`
+	Preferred string   `json:"preferred"`
+}
+
+// orgFrom maps one raw ROR dump record onto a Parquet row.
+func orgFrom(obj map[string]json.RawMessage) ROROrganization {
+	r := ROROrganization{
+		ID:     strField(obj, "id"),
+		Status: strField(obj, "status"),
+		Types:  strArray(obj, "types"),
+	}
+
+	// Names: the display name is the first ror_display entry, falling back to
+	// the first label; acronym/alias/label entries are kept separately, and
+	// every name value is kept in Names.
+	var names []dumpName
+	if err := unmarshalField(obj, "names", &names); err == nil {
+		for _, n := range names {
+			if n.Value == "" {
+				continue
+			}
+			r.Names = append(r.Names, n.Value)
+			if hasType(n.Types, "ror_display") && r.Name == "" {
+				r.Name = n.Value
+			}
+			if hasType(n.Types, "acronym") && r.Acronym == "" {
+				r.Acronym = n.Value
+			}
+			if hasType(n.Types, "label") {
+				r.Labels = append(r.Labels, n.Value)
+				if r.Name == "" {
+					r.Name = n.Value
+				}
+			}
+			if hasType(n.Types, "alias") {
+				r.Aliases = append(r.Aliases, n.Value)
+			}
+		}
+	}
+
+	// Country: the first location's geonames country code.
+	var locs []dumpLocation
+	if err := unmarshalField(obj, "locations", &locs); err == nil && len(locs) > 0 {
+		r.Country = locs[0].GeonamesDetails.CountryCode
+	}
+
+	// Links: keep the values.
+	var links []dumpLink
+	if err := unmarshalField(obj, "links", &links); err == nil {
+		for _, l := range links {
+			if l.Value != "" {
+				r.Links = append(r.Links, l.Value)
+			}
+		}
+	}
+
+	// External IDs: type -> preferred id, falling back to the first "all" id.
+	var extIDs []dumpExternalID
+	if err := unmarshalField(obj, "external_ids", &extIDs); err == nil {
+		for _, e := range extIDs {
+			if e.Type == "" {
+				continue
+			}
+			id := e.Preferred
+			if id == "" && len(e.All) > 0 {
+				id = e.All[0]
+			}
+			if id != "" {
+				if r.ExternalIDs == nil {
+					r.ExternalIDs = map[string]string{}
+				}
+				r.ExternalIDs[e.Type] = id
+			}
+		}
+	}
+
+	// Established: founding year; absent or null leaves 0, written as NULL.
+	unmarshalField(obj, "established", &r.Established)
+
+	return r
+}
+
+// unmarshalField unmarshals obj[key] into v; it returns an error when the key
+// is missing or the value does not fit v.
+func unmarshalField(obj map[string]json.RawMessage, key string, v any) error {
+	val, ok := obj[key]
+	if !ok {
+		return fmt.Errorf("ror: missing key %q", key)
+	}
+	return json.Unmarshal(val, v)
+}
+
+func hasType(types []string, want string) bool {
+	for _, t := range types {
+		if t == want {
+			return true
+		}
+	}
+	return false
+}
+
+// strField and strArray are shared helpers used by ConvertParquet.
 
 func strField(obj map[string]json.RawMessage, key string) string {
 	val, ok := obj[key]
@@ -316,18 +422,6 @@ func strArray(obj map[string]json.RawMessage, key string) []string {
 		return nil
 	}
 	return arr
-}
-
-func strMap(obj map[string]json.RawMessage, key string) map[string]string {
-	val, ok := obj[key]
-	if !ok {
-		return nil
-	}
-	var m map[string]string
-	if err := json.Unmarshal(val, &m); err != nil {
-		return nil
-	}
-	return m
 }
 
 func marshalRows(rows interface{}) ([]byte, error) {
