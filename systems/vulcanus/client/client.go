@@ -477,8 +477,8 @@ func (c *Client) Count(ctx context.Context, table string) (int, error) {
 func (c *Client) queryMatches(ctx context.Context, tableName, doi string) ([]RORMatch, error) {
 	doi = pid.Normalize(doi)
 	rows, err := c.db.QueryContext(ctx, `
-		SELECT paper_doi, name, ror_id, ror_name, confidence
-		FROM `+quoteIdent(tableName)+` WHERE paper_doi = ?
+		SELECT nauvis_item_doi, name, ror_id, ror_name, confidence
+		FROM `+quoteIdent(tableName)+` WHERE nauvis_item_doi = ?
 	`, doi)
 	if err != nil {
 		return nil, err
@@ -498,9 +498,9 @@ func (c *Client) queryMatches(ctx context.Context, tableName, doi string) ([]ROR
 
 func (c *Client) queryAllMatches(ctx context.Context, tableName string, offset, limit int) ([]RORMatch, error) {
 	q := `
-		SELECT paper_doi, name, ror_id, ror_name, confidence
+		SELECT nauvis_item_doi, name, ror_id, ror_name, confidence
 		FROM ` + quoteIdent(tableName) + `
-		ORDER BY paper_doi`
+		ORDER BY nauvis_item_doi`
 	if limit > 0 {
 		q += fmt.Sprintf(" LIMIT %d", limit)
 		if offset > 0 {

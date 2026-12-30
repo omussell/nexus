@@ -62,7 +62,7 @@ func createSchema(t *testing.T, c *Client) {
 
 	_, err = c.db.ExecContext(ctx, `
 		CREATE TABLE ror_funder_matches (
-			paper_doi TEXT,
+			nauvis_item_doi TEXT,
 			name TEXT,
 			ror_id TEXT,
 			ror_name TEXT,
@@ -75,7 +75,7 @@ func createSchema(t *testing.T, c *Client) {
 
 	_, err = c.db.ExecContext(ctx, `
 		CREATE TABLE ror_affiliation_matches (
-			paper_doi TEXT,
+			nauvis_item_doi TEXT,
 			name TEXT,
 			ror_id TEXT,
 			ror_name TEXT,
@@ -176,7 +176,7 @@ func insertTestData(t *testing.T, c *Client) {
 
 	// Insert funder matches.
 	_, err = c.db.ExecContext(ctx, `
-		INSERT INTO ror_funder_matches (paper_doi, name, ror_id, ror_name, confidence)
+		INSERT INTO ror_funder_matches (nauvis_item_doi, name, ror_id, ror_name, confidence)
 		VALUES ('10.1.0.1/test1', 'National Science Foundation', '01abc', 'National Science Foundation', 100.0)
 	`)
 	if err != nil {
@@ -185,7 +185,7 @@ func insertTestData(t *testing.T, c *Client) {
 
 	// Insert affiliation matches.
 	_, err = c.db.ExecContext(ctx, `
-		INSERT INTO ror_affiliation_matches (paper_doi, name, ror_id, ror_name, confidence)
+		INSERT INTO ror_affiliation_matches (nauvis_item_doi, name, ror_id, ror_name, confidence)
 		VALUES ('10.1.0.1/test1', 'MIT', '01abc', 'National Science Foundation', 85.0)
 	`)
 	if err != nil {
