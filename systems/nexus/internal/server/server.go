@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"database/sql"
@@ -35,7 +36,9 @@ func New(st *store.Store, logf func(format string, args ...any)) *Server {
 
 // Handler returns the http.Handler exposing:
 //
-//	GET /croid/{croid}              -> all relationships + CROID record (200) or 404
+//	GET /croid/{croid}              -> relationships page (200) or 404; optional
+//	                                   ?limit=&offset= paginate (limit 0 = all),
+//	                                   the response carries the full total
 //	GET /entity/{source}/{entity_id} -> the fulgora entity CROID the fetch resolved (200) or 404
 //	GET /healthz                    -> liveness probe
 //	GET /                           -> service banner
@@ -56,6 +59,16 @@ type relEntry struct {
 	RelatedCroid string          `json:"related_croid"`
 	CreatedAt    string          `json:"created_at"`
 	Evidence     json.RawMessage `json:"evidence,omitempty"`
+}
+
+// croidPage is one page of a CROID's relationships: the entries on this page,
+// the full count nexus holds, and the window that was served.
+type croidPage struct {
+	Croid   string     `json:"croid"`
+	Total   int        `json:"total"`
+	Limit   int        `json:"limit"`
+	Offset  int        `json:"offset"`
+	Entries []relEntry `json:"entries"`
 }
 
 type errorBody struct {
@@ -123,11 +136,50 @@ func (s *Server) handleCroid(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	limit, offset, bad := parseLimitOffset(r)
+	if bad {
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: "invalid limit or offset"})
+		return
+	}
+
 	entries := toFlatEntries(c, outgoing, incoming)
 	if entries == nil {
 		entries = []relEntry{}
 	}
-	writeJSON(w, http.StatusOK, entries)
+	total := len(entries)
+	if limit > 0 {
+		if offset >= total {
+			entries = []relEntry{}
+		} else if end := offset + limit; end < total {
+			entries = entries[offset:end]
+		} else {
+			entries = entries[offset:]
+		}
+	} else {
+		offset = 0
+	}
+	writeJSON(w, http.StatusOK, croidPage{Croid: c, Total: total, Limit: limit, Offset: offset, Entries: entries})
+}
+
+// parseLimitOffset reads the optional ?limit= and ?offset= query parameters.
+// A missing or zero limit means "no limit"; a negative or unparsable value is
+// reported as bad so the caller can answer 400.
+func parseLimitOffset(r *http.Request) (limit, offset int, bad bool) {
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return 0, 0, true
+		}
+		limit = n
+	}
+	if v := r.URL.Query().Get("offset"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return 0, 0, true
+		}
+		offset = n
+	}
+	return limit, offset, false
 }
 
 // -- helpers -----------------------------------------------------------------

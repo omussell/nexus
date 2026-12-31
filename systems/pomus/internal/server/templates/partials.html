@@ -35,5 +35,8 @@
 	</tr>
 	{{end}}
 </table>
+{{if or .Data.HasPrev .Data.HasNext}}
+<p class="rels-pager"><span>{{.Data.Showing}}</span><span class="rels-pager-nav"><a{{if .Data.HasFirst}} href="?page=1" hx-get="?page=1"{{else}} class="off"{{end}} hx-target="#rels-table" hx-swap="innerHTML">« First</a><a{{if .Data.HasPrev}} href="?page={{.Data.PrevPage}}" hx-get="?page={{.Data.PrevPage}}"{{else}} class="off"{{end}} hx-target="#rels-table" hx-swap="innerHTML">← Previous</a><a{{if .Data.HasNext}} href="?page={{.Data.NextPage}}" hx-get="?page={{.Data.NextPage}}"{{else}} class="off"{{end}} hx-target="#rels-table" hx-swap="innerHTML">Next →</a><a{{if .Data.HasLast}} href="?page={{.Data.LastPage}}" hx-get="?page={{.Data.LastPage}}"{{else}} class="off"{{end}} hx-target="#rels-table" hx-swap="innerHTML">Last »</a></span></p>
+{{end}}
 {{end}}
 {{end}}

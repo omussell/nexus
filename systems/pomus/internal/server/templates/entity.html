@@ -30,7 +30,9 @@
 
 		<section>
 			<h2>Relationships <small>nexus</small></h2>
+			<div id="rels-table"{{if or .Rels.Data.HasPrev .Rels.Data.HasNext}} class="rels-paged"{{end}}>
 			{{template "relationships" .Rels}}
+			</div>
 		</section>
 
 		<p><a href="/">← Back to lookup</a></p>

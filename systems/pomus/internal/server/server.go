@@ -51,13 +51,7 @@ func New(cfg Config, logf func(format string, args ...any)) (*Server, error) {
 	tmpls, err := template.New("").Funcs(template.FuncMap{
 		// comma renders a count with thousands separators, the way the
 		// Crossref participation report formats its numbers.
-		"comma": func(n int64) string {
-			s := strconv.FormatInt(n, 10)
-			for i := len(s) - 3; i > 0; i -= 3 {
-				s = s[:i] + "," + s[i:]
-			}
-			return s
-		},
+		"comma": commaInt,
 		// sourceName renders a fulgora source key as a display name; keys
 		// without a mapping render as stored.
 		"sourceName": func(s string) string {
@@ -150,7 +144,16 @@ type statsView struct {
 }
 
 type relsView struct {
-	Edges []Relationship
+	Edges    []Relationship
+	Showing  string
+	Page     int
+	PrevPage int
+	NextPage int
+	LastPage int
+	HasFirst bool
+	HasPrev  bool
+	HasNext  bool
+	HasLast  bool
 }
 
 type datasetView struct {
@@ -573,23 +576,45 @@ func (s *Server) handleCroidRedirect(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCroid(w http.ResponseWriter, r *http.Request) {
 	croid := r.PathValue("croid")
 	ctx := r.Context()
+
+	// ?page= selects the relationships page (1-based); anything unparsable
+	// falls back to the first page.
+	page := 1
+	if v := r.URL.Query().Get("page"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 1 {
+			page = n
+		}
+	}
+
+	// An HTMX request swaps the relationships table alone: answer with just
+	// the partial so the page never reloads and the scroll position holds.
+	if r.Header.Get("HX-Request") == "true" {
+		rels, rTotal, rErr := s.up.Relationships(ctx, croid, relsPageSize, (page-1)*relsPageSize)
+		s.render(w, http.StatusOK, "relationships", buildRels(rels, rTotal, page, rErr))
+		return
+	}
+
 	var (
-		wg   sync.WaitGroup
-		art  *Article
-		aErr error
-		ds   *Dataset
-		ent  *Entity
-		st   *Stats
-		sErr error
-		rels []Relationship
-		rErr error
+		wg     sync.WaitGroup
+		art    *Article
+		aErr   error
+		ds     *Dataset
+		ent    *Entity
+		st     *Stats
+		sErr   error
+		rels   []Relationship
+		rTotal int
+		rErr   error
 	)
 	wg.Add(5)
 	go func() { defer wg.Done(); art, aErr = s.up.Article(ctx, croid) }()
 	go func() { defer wg.Done(); ds, _ = s.up.Dataset(ctx, croid) }()
 	go func() { defer wg.Done(); ent, _ = s.up.Entity(ctx, croid) }()
 	go func() { defer wg.Done(); st, sErr = s.up.Stats(ctx, croid) }()
-	go func() { defer wg.Done(); rels, rErr = s.up.Relationships(ctx, croid) }()
+	go func() {
+		defer wg.Done()
+		rels, rTotal, rErr = s.up.Relationships(ctx, croid, relsPageSize, (page-1)*relsPageSize)
+	}()
 	wg.Wait()
 
 	// A CROID names one entity: an article when aquilo holds a nauvis
@@ -602,7 +627,7 @@ func (s *Server) handleCroid(w http.ResponseWriter, r *http.Request) {
 			Croid: croid,
 			Meta:  buildMeta(art, aErr),
 			Stats: buildStats(st, sErr),
-			Rels:  buildRels(rels, rErr),
+			Rels:  buildRels(rels, rTotal, page, rErr),
 		})
 		return
 	}
@@ -616,7 +641,7 @@ func (s *Server) handleCroid(w http.ResponseWriter, r *http.Request) {
 				InitialInput: ds.InitialInput,
 				Output:       ds.Output,
 			},
-			Rels: buildRels(rels, rErr),
+			Rels: buildRels(rels, rTotal, page, rErr),
 		})
 		return
 	}
@@ -630,7 +655,7 @@ func (s *Server) handleCroid(w http.ResponseWriter, r *http.Request) {
 				Country:  ent.Country,
 				Status:   ent.Status,
 			},
-			Rels: buildRels(rels, rErr),
+			Rels: buildRels(rels, rTotal, page, rErr),
 		})
 		return
 	}
@@ -638,7 +663,7 @@ func (s *Server) handleCroid(w http.ResponseWriter, r *http.Request) {
 		Croid: croid,
 		Meta:  buildMeta(nil, aErr),
 		Stats: buildStats(st, sErr),
-		Rels:  buildRels(rels, rErr),
+		Rels:  buildRels(rels, rTotal, page, rErr),
 	})
 }
 
@@ -714,22 +739,40 @@ func buildStats(st *Stats, err error) section[statsView] {
 	return section[statsView]{Data: statsView{CitedBy: st.CitedBy}}
 }
 
-func buildRels(rels []Relationship, err error) section[relsView] {
+// relsPageSize is how many relationship edges one page of the table shows.
+// A member's deposits edges can number in the thousands, so the table is
+// paginated rather than listing every edge at once.
+const relsPageSize = 20
+
+// commaInt renders a count with thousands separators.
+func commaInt(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+func buildRels(rels []Relationship, total, page int, err error) section[relsView] {
 	if err != nil {
 		msg, nf := classifyErr(err)
 		return section[relsView]{Err: msg, Missing: nf}
 	}
-	// A member's deposits edges point at every work they deposit — thousands
-	// of rows on the member's page — so they are not listed. The reciprocal
-	// is-deposited-by edge stays on each work's page, where there is one.
-	edges := make([]Relationship, 0, len(rels))
-	for _, r := range rels {
-		if r.Relationship == "deposits" {
-			continue
+	view := relsView{Edges: rels, Page: page, PrevPage: page - 1, NextPage: page + 1}
+	if total > 0 {
+		from := (page-1)*relsPageSize + 1
+		to := page * relsPageSize
+		if to > total {
+			to = total
 		}
-		edges = append(edges, r)
+		view.Showing = fmt.Sprintf("Showing %d–%d of %s.", from, to, commaInt(int64(total)))
+		view.LastPage = (total + relsPageSize - 1) / relsPageSize
 	}
-	return section[relsView]{Data: relsView{Edges: edges}}
+	view.HasFirst = page > 1
+	view.HasPrev = page > 1
+	view.HasNext = page*relsPageSize < total
+	view.HasLast = page < view.LastPage
+	return section[relsView]{Data: view}
 }
 
 // crossrefRecord is the subset of a Crossref record the page displays.

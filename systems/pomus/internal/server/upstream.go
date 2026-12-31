@@ -297,23 +297,28 @@ func (u *Upstreams) EntityCroid(ctx context.Context, source, entityID string) (s
 	return resp.Croid, nil
 }
 
-// Relationships fetches the relationship edges from nexus.
-func (u *Upstreams) Relationships(ctx context.Context, croid string) ([]Relationship, error) {
-	var resp []struct {
-		Relationship string `json:"relationship"`
-		RelatedCroid string `json:"related_croid"`
-		CreatedAt    string `json:"created_at"`
-		Evidence     *struct {
-			Source         string `json:"source"`
-			DatasetVersion string `json:"dataset_version"`
-			DatasetCroid   string `json:"dataset_croid"`
-		} `json:"evidence"`
+// Relationships fetches one page of relationship edges from nexus: limit
+// edges starting at offset, plus the total nexus holds for the CROID.
+func (u *Upstreams) Relationships(ctx context.Context, croid string, limit, offset int) ([]Relationship, int, error) {
+	var resp struct {
+		Total   int `json:"total"`
+		Entries []struct {
+			Relationship string `json:"relationship"`
+			RelatedCroid string `json:"related_croid"`
+			CreatedAt    string `json:"created_at"`
+			Evidence     *struct {
+				Source         string `json:"source"`
+				DatasetVersion string `json:"dataset_version"`
+				DatasetCroid   string `json:"dataset_croid"`
+			} `json:"evidence"`
+		} `json:"entries"`
 	}
-	if err := u.getJSON(ctx, u.nexus+"/croid/"+url.PathEscape(croid), &resp); err != nil {
-		return nil, err
+	target := fmt.Sprintf("%s/croid/%s?limit=%d&offset=%d", u.nexus, url.PathEscape(croid), limit, offset)
+	if err := u.getJSON(ctx, target, &resp); err != nil {
+		return nil, 0, err
 	}
-	out := make([]Relationship, 0, len(resp))
-	for _, r := range resp {
+	out := make([]Relationship, 0, len(resp.Entries))
+	for _, r := range resp.Entries {
 		rel := Relationship{
 			Relationship: r.Relationship,
 			RelatedCroid: r.RelatedCroid,
@@ -328,7 +333,7 @@ func (u *Upstreams) Relationships(ctx context.Context, croid string) ([]Relation
 		}
 		out = append(out, rel)
 	}
-	return out, nil
+	return out, resp.Total, nil
 }
 
 // getJSON GETs rawURL and decodes the JSON body into out. HTTP 404 maps to

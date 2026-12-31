@@ -255,6 +255,40 @@ th {
   color: var(--pomus-secondary-color);
 }
 
+/* The pager keeps the links at a fixed position: the text on the left, the
+   buttons centred, however wide the "Showing …" numbers grow. */
+.rels-pager {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  gap: 1rem;
+}
+
+.rels-pager > span:first-child {
+  justify-self: start;
+}
+
+.rels-pager-nav {
+  justify-self: center;
+  display: flex;
+  gap: 0.75rem;
+  white-space: nowrap;
+}
+
+/* All four pager buttons are always rendered; an unavailable one is shown
+   disabled so the buttons never shift position between pages. */
+.rels-pager-nav a.off {
+  color: var(--pomus-secondary-color);
+}
+
+/* A paginated table reserves the height of a full page of rows (header +
+   20 rows; each is 1.5em of line, 1rem of padding and a 1px border), so the
+   document does not shrink — and the viewport not scroll up — on the short
+   last page. */
+.rels-paged table {
+  min-height: calc(21 * (1.5em + 1rem + 1px));
+}
+
 /* Forms -------------------------------------------------------------------- */
 
 label {

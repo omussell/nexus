@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -39,6 +40,14 @@ type relEntry struct {
 	RelatedCroid string          `json:"related_croid"`
 	CreatedAt    string          `json:"created_at"`
 	Evidence     json.RawMessage `json:"evidence,omitempty"`
+}
+
+type croidPage struct {
+	Croid   string     `json:"croid"`
+	Total   int        `json:"total"`
+	Limit   int        `json:"limit"`
+	Offset  int        `json:"offset"`
+	Entries []relEntry `json:"entries"`
 }
 
 func TestHandleCroid_404(t *testing.T) {
@@ -121,11 +130,15 @@ func TestHandleCroid_WithData(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	var entries []relEntry
-	if err := json.Unmarshal(rec.Body.Bytes(), &entries); err != nil {
+	var page croidPage
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
 		t.Fatalf("parse JSON: %v", err)
 	}
+	entries := page.Entries
 
+	if page.Total != 3 {
+		t.Fatalf("expected total 3, got %d", page.Total)
+	}
 	if len(entries) != 3 {
 		t.Fatalf("expected 3 entries, got %d", len(entries))
 	}
@@ -163,6 +176,80 @@ func TestHandleCroid_WithData(t *testing.T) {
 	}
 	if evidence["cited-by"] != "" {
 		t.Fatalf("cited-by evidence = %q, want omitted (absent)", evidence["cited-by"])
+	}
+}
+
+func TestHandleCroid_Pagination(t *testing.T) {
+	tmpDir := t.TempDir()
+	st := openNexusStore(t, tmpDir+"/nexus.db")
+	ctx := context.Background()
+
+	croid := "testcroidaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	// Five outgoing edges; ids order the list deterministically.
+	for i := 0; i < 5; i++ {
+		target := fmt.Sprintf("testcroidother%018d", i)
+		if _, _, err := st.Insert(ctx, store.Relationship{Source: croid, Target: target, Relationship: "cites"}); err != nil {
+			t.Fatalf("insert %d: %v", i, err)
+		}
+	}
+
+	srv := server.New(st, nil)
+	handler := srv.Handler()
+
+	get := func(query string) croidPage {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/croid/"+croid+"?"+query, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		var page croidPage
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+			t.Fatalf("parse JSON: %v", err)
+		}
+		return page
+	}
+
+	if page := get(""); page.Total != 5 || len(page.Entries) != 5 || page.Offset != 0 {
+		t.Errorf("no params: total = %d, entries = %d, offset = %d; want 5/5/0", page.Total, len(page.Entries), page.Offset)
+	}
+	if page := get("limit=2"); page.Total != 5 || len(page.Entries) != 2 || page.Limit != 2 || page.Offset != 0 {
+		t.Errorf("limit=2: total = %d, entries = %d, limit = %d, offset = %d; want 5/2/2/0", page.Total, len(page.Entries), page.Limit, page.Offset)
+	}
+	if page := get("limit=2&offset=4"); page.Total != 5 || len(page.Entries) != 1 || page.Offset != 4 {
+		t.Errorf("limit=2&offset=4: total = %d, entries = %d, offset = %d; want 5/1/4", page.Total, len(page.Entries), page.Offset)
+	}
+	if page := get("limit=2&offset=5"); page.Total != 5 || len(page.Entries) != 0 {
+		t.Errorf("limit=2&offset=5: total = %d, entries = %d; want 5/0", page.Total, len(page.Entries))
+	}
+	// Consecutive pages do not overlap.
+	first, second := get("limit=2&offset=0"), get("limit=2&offset=2")
+	if first.Entries[1].RelatedCroid == second.Entries[0].RelatedCroid {
+		t.Errorf("page boundary: both pages carry %q", first.Entries[1].RelatedCroid)
+	}
+}
+
+func TestHandleCroid_BadPageParams(t *testing.T) {
+	tmpDir := t.TempDir()
+	st := openNexusStore(t, tmpDir+"/nexus.db")
+	ctx := context.Background()
+
+	croid := "testcroidaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if _, _, err := st.Insert(ctx, store.Relationship{Source: croid, Target: "testcroidbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Relationship: "cites"}); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	srv := server.New(st, nil)
+	handler := srv.Handler()
+
+	for _, query := range []string{"limit=abc", "limit=-1", "offset=-1", "offset=x"} {
+		req := httptest.NewRequest(http.MethodGet, "/croid/"+croid+"?"+query, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", query, rec.Code)
+		}
 	}
 }
 
@@ -254,10 +341,11 @@ func TestHandleCroid_ReciprocalSuppression(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", rec.Code)
 		}
-		var entries []relEntry
-		if err := json.Unmarshal(rec.Body.Bytes(), &entries); err != nil {
+		var page croidPage
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
 			t.Fatalf("parse JSON: %v", err)
 		}
+		entries := page.Entries
 		rels := make(map[string]string, len(entries))
 		for _, e := range entries {
 			rels[e.Relationship] = e.RelatedCroid

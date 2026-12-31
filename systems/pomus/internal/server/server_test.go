@@ -2,8 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -19,19 +21,19 @@ const (
 const (
 	aquiloBody = `{"croid":"` + testCroid + `","doi":"10.1000/xyz","record":"{\"title\":[\"A Study of Things\"],\"author\":[{\"given\":\"Ada\",\"family\":\"Lovelace\"}],\"container-title\":[\"Journal of Testing\"],\"issued\":{\"date-parts\":[[2024,3,5]]}}","funder_names":["NSF"],"affiliation_names":["Example University"]}`
 	glebaBody  = `{"croid":"` + testCroid + `","doi":"10.1000/xyz","cited_by":5}`
-	nexusBody  = `[{"croid":"` + testCroid + `","relationship":"funded_by","related_croid":"ROR1","created_at":"2024-01-02T03:04:05Z"}]`
+	nexusBody  = `{"total":1,"entries":[{"croid":"` + testCroid + `","relationship":"funded_by","related_croid":"ROR1","created_at":"2024-01-02T03:04:05Z"}]}`
 
 	datasetBody = `{"croid":"` + datasetCroid + `","source":"ror","version":"2.17","collected_at":"2026-12-29T16:00:49Z","initial_input":"ror/initial_input/in.zip","output":"ror/output/ror-2.17.json"}`
-	datasetRels = `[{"croid":"` + datasetCroid + `","relationship":"funds","related_croid":"` + testCroid + `","created_at":"2026-12-29T16:08:51Z"}]`
+	datasetRels = `{"total":1,"entries":[{"croid":"` + datasetCroid + `","relationship":"funds","related_croid":"` + testCroid + `","created_at":"2026-12-29T16:08:51Z"}]}`
 
 	entityBody = `{"croid":"` + entityCroid + `","source":"ror","entity_id":"https://ror.org/01gb56c55","name":"Fondazione Cariplo","country":"IT","status":"active"}`
-	entityRels = `[{"croid":"` + entityCroid + `","relationship":"funds","related_croid":"` + testCroid + `","created_at":"2026-12-31T11:15:02Z"}]`
+	entityRels = `{"total":1,"entries":[{"croid":"` + entityCroid + `","relationship":"funds","related_croid":"` + testCroid + `","created_at":"2026-12-31T11:15:02Z"}]}`
 
 	retractionBody = `{"croid":"` + retractionCroid + `","source":"retractionwatch","entity_id":"10.1016/j.jcv.2024.106123"}`
-	retractionRels = `[{"croid":"` + retractionCroid + `","relationship":"retracts","related_croid":"` + testCroid + `","created_at":"2026-12-31T11:15:02Z"}]`
+	retractionRels = `{"total":1,"entries":[{"croid":"` + retractionCroid + `","relationship":"retracts","related_croid":"` + testCroid + `","created_at":"2026-12-31T11:15:02Z"}]}`
 
 	memberBody = `{"croid":"` + memberCroid + `","source":"member_info","entity_id":"140","name":"Emerald"}`
-	memberRels = `[{"croid":"` + memberCroid + `","relationship":"deposits","related_croid":"` + testCroid + `","created_at":"2026-12-31T11:15:02Z"}]`
+	memberRels = `{"total":1,"entries":[{"croid":"` + memberCroid + `","relationship":"deposits","related_croid":"` + testCroid + `","created_at":"2026-12-31T11:15:02Z"}]}`
 
 	membersBody = `{"members":[{"id":140,"name":"Emerald","records":14362},{"id":78,"name":"Elsevier BV","records":4471}]}`
 	reportBody  = `{"id":140,"name":"Emerald","location":"Leeds, United Kingdom","prefixes":["10.1108","10.1680"],` +
@@ -220,8 +222,9 @@ func TestCroidPageWired(t *testing.T) {
 
 func TestRelationshipsProvenance(t *testing.T) {
 	// One edge carries provenance evidence; the other carries none.
-	nexusWithProv := `[{"croid":"` + testCroid + `","relationship":"is-funded-by","related_croid":"ROR1","created_at":"2024-01-02T03:04:05Z","evidence":{"source":"ror","dataset_version":"2.17","dataset_croid":"` + datasetCroid + `"}},` +
-		`{"croid":"` + testCroid + `","relationship":"ror_affiliation","related_croid":"ROR2","created_at":"2024-01-02T03:04:05Z"}]`
+	nexusWithProv := `{"total":2,"entries":[` +
+		`{"croid":"` + testCroid + `","relationship":"is-funded-by","related_croid":"ROR1","created_at":"2024-01-02T03:04:05Z","evidence":{"source":"ror","dataset_version":"2.17","dataset_croid":"` + datasetCroid + `"}},` +
+		`{"croid":"` + testCroid + `","relationship":"ror_affiliation","related_croid":"ROR2","created_at":"2024-01-02T03:04:05Z"}]}`
 	cfg := Config{
 		AquiloURL: aquiloStub(t, http.StatusOK, aquiloBody, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusNotFound, `{"error":"entity not found"}`),
 		GlebaURL:  stubUpstream(t, "/stats/", http.StatusOK, glebaBody),
@@ -366,14 +369,139 @@ func TestMemberEntityPage(t *testing.T) {
 			t.Errorf("member entity page missing %q", want)
 		}
 	}
-	if strings.Contains(html, "deposits") {
-		t.Error("member entity page should not list deposits relationships")
-	}
-	if !strings.Contains(html, "No relationships recorded.") {
-		t.Error("member entity page should say nexus holds no listed relationships")
+	if !strings.Contains(html, "deposits") {
+		t.Error("member entity page should list its deposits relationships")
 	}
 	if strings.Contains(html, "ROR ID") {
 		t.Error("member entity page should not show a ROR ID")
+	}
+}
+
+func TestRelationshipsPagination(t *testing.T) {
+	// Nexus holds 25 deposits edges; the table shows relsPageSize per page.
+	const total = 25
+	edges := make([]string, 0, total)
+	for i := 0; i < total; i++ {
+		edges = append(edges, fmt.Sprintf(`{"croid":"%s","relationship":"deposits","related_croid":"w%029d","created_at":"2026-12-31T11:15:02Z"}`, memberCroid, i))
+	}
+	nexusURL := stubHandler(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasPrefix(r.URL.Path, "/croid/") {
+			return false
+		}
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		offset, _ := strconv.Atoi(q.Get("offset"))
+		if limit <= 0 || offset > total {
+			limit = total
+		}
+		end := offset + limit
+		if end > total {
+			end = total
+		}
+		writeStub(w, http.StatusOK, `{"total":`+strconv.Itoa(total)+`,"entries":[`+strings.Join(edges[offset:end], ",")+`]}`)
+		return true
+	})
+	cfg := Config{
+		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusOK, memberBody),
+		GlebaURL:  stubUpstream(t, "/stats/", http.StatusNotFound, `{"error":"not found"}`),
+		NexusURL:  nexusURL,
+	}
+
+	page1 := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/croid/"+memberCroid)
+	html := page1.Body.String()
+	for _, want := range []string{
+		"Showing 1–20 of 25.",
+		`href="?page=2"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page 1 missing %q", want)
+		}
+	}
+	if n := strings.Count(html, `class="off"`); n != 2 {
+		t.Errorf("page 1 disabled buttons = %d, want 2 (first, previous)", n)
+	}
+	if !strings.Contains(html, `href="?page=2"`) {
+		t.Error("page 1 should offer next and last links pointing at page 2")
+	}
+	if n := strings.Count(html, "<td>deposits</td>"); n != 20 {
+		t.Errorf("page 1 rows = %d, want 20", n)
+	}
+
+	page2 := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/croid/"+memberCroid+"?page=2")
+	html = page2.Body.String()
+	for _, want := range []string{
+		"Showing 21–25 of 25.",
+		`href="?page=1"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page 2 missing %q", want)
+		}
+	}
+	if !strings.Contains(html, `href="?page=1"`) {
+		t.Error("page 2 should offer first and previous links")
+	}
+	if n := strings.Count(html, `class="off"`); n != 2 {
+		t.Errorf("page 2 disabled buttons = %d, want 2 (next, last)", n)
+	}
+	if n := strings.Count(html, "<td>deposits</td>"); n != 5 {
+		t.Errorf("page 2 rows = %d, want 5", n)
+	}
+}
+
+func TestRelationshipsHxPartial(t *testing.T) {
+	// An HTMX swap answers with the partial alone: no page shell, so the
+	// browser keeps its scroll position.
+	const total = 25
+	edges := make([]string, 0, total)
+	for i := 0; i < total; i++ {
+		edges = append(edges, fmt.Sprintf(`{"croid":"%s","relationship":"deposits","related_croid":"w%029d","created_at":"2026-12-31T11:15:02Z"}`, memberCroid, i))
+	}
+	nexusURL := stubHandler(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasPrefix(r.URL.Path, "/croid/") {
+			return false
+		}
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		offset, _ := strconv.Atoi(q.Get("offset"))
+		if limit <= 0 || offset > total {
+			limit = total
+		}
+		end := offset + limit
+		if end > total {
+			end = total
+		}
+		writeStub(w, http.StatusOK, `{"total":`+strconv.Itoa(total)+`,"entries":[`+strings.Join(edges[offset:end], ",")+`]}`)
+		return true
+	})
+	cfg := Config{
+		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusOK, memberBody),
+		GlebaURL:  stubUpstream(t, "/stats/", http.StatusNotFound, `{"error":"not found"}`),
+		NexusURL:  nexusURL,
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/croid/"+memberCroid+"?page=2", nil)
+	req.Header.Set("HX-Request", "true")
+	rec := httptest.NewRecorder()
+	newTestServerConfig(t, cfg).Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	if strings.Contains(html, "<!DOCTYPE") {
+		t.Error("HX-Request should answer with the partial, not the page")
+	}
+	for _, want := range []string{
+		"Showing 21–25 of 25.",
+		`hx-target="#rels-table"`,
+		`<td>deposits</td>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("partial missing %q", want)
+		}
+	}
+	if n := strings.Count(html, "<td>deposits</td>"); n != 5 {
+		t.Errorf("partial rows = %d, want 5", n)
 	}
 }
 
