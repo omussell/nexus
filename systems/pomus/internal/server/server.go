@@ -58,6 +58,17 @@ func New(cfg Config, logf func(format string, args ...any)) (*Server, error) {
 			}
 			return s
 		},
+		// sourceName renders a fulgora source key as a display name; keys
+		// without a mapping render as stored.
+		"sourceName": func(s string) string {
+			switch s {
+			case "ror":
+				return "ROR"
+			case "retractionwatch":
+				return "Retraction Watch"
+			}
+			return s
+		},
 	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err

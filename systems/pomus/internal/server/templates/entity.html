@@ -17,8 +17,8 @@
 		<section>
 			<h2>Metadata <small>fulgora</small></h2>
 			<dl>
-				{{with .Data.Source}}<dt>Source</dt><dd>{{.}}</dd>{{end}}
-		{{with .Data.Name}}<dt>Name</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Source}}<dt>Source</dt><dd>{{sourceName .}}</dd>{{end}}
+			{{with .Data.Name}}<dt>Name</dt><dd>{{.}}</dd>{{end}}
 				{{with .Data.EntityID}}
 				<dt>{{if eq $.Data.Source "ror"}}ROR ID{{else if eq $.Data.Source "retractionwatch"}}Retraction DOI{{else}}Entity ID{{end}}</dt>
 				<dd>{{if eq $.Data.Source "ror"}}<a href="{{.}}" rel="noopener">{{.}}</a>{{else if eq $.Data.Source "retractionwatch"}}<a href="https://doi.org/{{.}}" rel="noopener">{{.}}</a>{{else}}<code>{{.}}</code>{{end}}</dd>

@@ -231,7 +231,7 @@ func TestRelationshipsProvenance(t *testing.T) {
 	for _, want := range []string{
 		"Derived from",
 		`href="/croid/` + datasetCroid + `"`,
-		"ror 2.17",
+		"ROR 2.17",
 		"<td>—</td>",
 	} {
 		if !strings.Contains(html, want) {
@@ -288,6 +288,7 @@ func TestEntityPage(t *testing.T) {
 		"<title>Fondazione Cariplo · Entity " + entityCroid,
 		"<h1>ROR</h1>",
 		"<h2 class=\"croid-sub\">CROID: <code>" + entityCroid + "</code></h2>",
+		"<dt>Source</dt><dd>ROR</dd>",
 		"<dt>Name</dt><dd>Fondazione Cariplo</dd>",
 		"ROR ID",
 		`href="https://ror.org/01gb56c55"`,
