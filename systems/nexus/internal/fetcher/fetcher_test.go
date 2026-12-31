@@ -228,6 +228,7 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		nexusStore := openNexusStore(t, nexusPath)
 
 		ctx := context.Background()
+		_ = vulcanusDB.Close()
 		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
 			t.Fatalf("fetcher.Run: %v", err)
 		}
@@ -329,6 +330,7 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		nexusStore := openNexusStore(t, nexusPath)
 
 		ctx := context.Background()
+		_ = vulcanusDB.Close()
 		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
 			t.Fatalf("first Run: %v", err)
 		}
@@ -339,6 +341,7 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		}
 
 		// Run again — should not create duplicates.
+		_ = vulcanusDB.Close()
 		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
 			t.Fatalf("second Run: %v", err)
 		}
@@ -374,9 +377,12 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		nexusStore := openNexusStore(t, nexusPath)
 
 		ctx := context.Background()
+		_ = vulcanusDB.Close()
 		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
 			t.Fatalf("first Run: %v", err)
 		}
+
+		vulcanusDB = openDuckDB(t, vulcanusPath)
 
 		// Vulcanus ingests a newer dataset and re-matches: provenance on the
 		// source tables changes.
@@ -388,6 +394,7 @@ func TestRunGeneratesRelationships(t *testing.T) {
 			t.Fatalf("update provenance: %v", err)
 		}
 
+		_ = vulcanusDB.Close()
 		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
 			t.Fatalf("second Run: %v", err)
 		}
@@ -442,6 +449,7 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		nexusStore := openNexusStore(t, nexusPath)
 
 		ctx := context.Background()
+		_ = vulcanusDB.Close()
 		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
 			t.Fatalf("fetcher.Run: %v", err)
 		}
@@ -523,6 +531,7 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		nexusStore := openNexusStore(t, nexusPath)
 
 		ctx := context.Background()
+		_ = vulcanusDB.Close()
 		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
 			t.Fatalf("fetcher.Run: %v", err)
 		}
@@ -609,6 +618,7 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		nexusStore := openNexusStore(t, nexusPath)
 
 		ctx := context.Background()
+		_ = vulcanusDB.Close()
 		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
 			t.Fatalf("fetcher.Run: %v", err)
 		}
@@ -685,6 +695,7 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		nexusStore := openNexusStore(t, nexusPath)
 
 		ctx := context.Background()
+		_ = vulcanusDB.Close()
 		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
 			t.Fatalf("fetcher.Run: %v", err)
 		}
@@ -735,6 +746,7 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		nexusStore := openNexusStore(t, nexusPath)
 
 		ctx := context.Background()
+		_ = vulcanusDB.Close()
 		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
 			t.Fatalf("fetcher.Run: %v", err)
 		}

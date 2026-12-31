@@ -23,9 +23,12 @@ type Client struct {
 	db *sql.DB
 }
 
-// Open opens the DuckDB database at path for reading and returns a Client.
+// Open opens the DuckDB database at path in read-only mode and returns a
+// Client.  Read-only opens share the database file lock, so readers (e.g.
+// aquilo, gleba) can run while other read-only readers are active; a
+// read-write open (vulcanus ingest/match) excludes them.
 func Open(path string) (*Client, error) {
-	conn, err := duckdb.NewConnector(path, nil)
+	conn, err := duckdb.NewConnector(path+"?access_mode=read_only", nil)
 	if err != nil {
 		return nil, fmt.Errorf("open duckdb %s: %w", path, err)
 	}
@@ -49,7 +52,7 @@ func (c *Client) Close() error {
 // plus denormalized fields extracted from the raw JSON.
 // CROID is the primary identifier for the record.
 type NauvisRecord struct {
-	Record           string   // full Crossref JSON
+	Record           string // full Crossref JSON
 	Croid            string
 	DOI              string
 	FunderNames      []string
@@ -182,7 +185,7 @@ func (c *Client) QueryNauvis(ctx context.Context, offset, limit int) ([]NauvisRe
 // ROROrg holds one row from the ror table: a ROR organization record plus
 // denormalized fields.
 type ROROrg struct {
-	Record  string   // full ROR JSON
+	Record  string // full ROR JSON
 	RORID   string
 	Country string
 	Status  string
@@ -289,9 +292,9 @@ func (c *Client) AllROROrgs(ctx context.Context) ([]ROROrg, error) {
 
 // RetractionRecord holds one row from the retractionwatch table.
 type RetractionRecord struct {
-	Record        string
+	Record           string
 	OriginalPaperDOI string
-	RetractionDOI   string
+	RetractionDOI    string
 }
 
 // CountRetractions returns the number of rows in the retractionwatch table.
@@ -360,7 +363,7 @@ func (c *Client) QueryRetractions(ctx context.Context, offset, limit int) ([]Ret
 // RORMatch holds one row from the ror_funder_matches or ror_affiliation_matches table.
 type RORMatch struct {
 	PaperDOI   string
-	Name       string   // original ROR funder/affiliation name string
+	Name       string // original ROR funder/affiliation name string
 	RORID      string
 	RORName    string
 	Confidence float64
@@ -405,9 +408,9 @@ func (c *Client) QueryAffiliationMatches(ctx context.Context, offset, limit int)
 // RetractionView holds one row from the retractions view, which joins nauvis
 // and retractionwatch tables.
 type RetractionView struct {
-	NauvisRecord       string // full nauvis JSON for the paper
+	NauvisRecord          string // full nauvis JSON for the paper
 	RetractionWatchRecord string // full retractionwatch JSON
-	RetractionNoticeDOI string
+	RetractionNoticeDOI   string
 }
 
 // QueryRetractionsView returns retractions join records (nauvis + retractionwatch).

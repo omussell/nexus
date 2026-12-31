@@ -2,15 +2,42 @@ package client
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"path/filepath"
 	"testing"
+
+	"github.com/duckdb/duckdb-go/v2"
 )
 
-func setupTestDB(t *testing.T) *Client {
+type seedLevel int
+
+const (
+	seedEmpty seedLevel = iota
+	seedSchema
+	seedData
+)
+
+func setupTestDB(t *testing.T, seed seedLevel) *Client {
 	t.Helper()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "vulcanus.duckdb")
+
+	// Open is read-only, so create and seed the file through a
+	// read-write connection first.
+	conn, err := duckdb.NewConnector(dbPath, nil)
+	if err != nil {
+		t.Fatalf("create test db: %v", err)
+	}
+	wdb := sql.OpenDB(conn)
+	w := &Client{db: wdb}
+	if seed >= seedSchema {
+		createSchema(t, w)
+	}
+	if seed >= seedData {
+		insertTestData(t, w)
+	}
+	wdb.Close()
 
 	c, err := Open(dbPath)
 	if err != nil {
@@ -135,8 +162,8 @@ func insertTestData(t *testing.T, c *Client) {
 
 	// Insert ROR orgs.
 	rorOrgs := []struct {
-		id   string
-		name string
+		id      string
+		name    string
 		country string
 		status  string
 	}{
@@ -149,11 +176,11 @@ func insertTestData(t *testing.T, c *Client) {
 	for _, o := range rorOrgs {
 		namesJSON, _ := json.Marshal([]string{o.name})
 		record, _ := json.Marshal(map[string]interface{}{
-			"id":       o.id,
-			"name":     o.name,
-			"country":  o.country,
-			"status":   o.status,
-			"names":    []map[string]string{{"value": o.name}},
+			"id":      o.id,
+			"name":    o.name,
+			"country": o.country,
+			"status":  o.status,
+			"names":   []map[string]string{{"value": o.name}},
 		})
 		_, err := c.db.ExecContext(ctx, `
 			INSERT INTO ror (record, ror_id, country, status, names)
@@ -194,7 +221,7 @@ func insertTestData(t *testing.T, c *Client) {
 }
 
 func TestOpen_Close(t *testing.T) {
-	c := setupTestDB(t)
+	c := setupTestDB(t, seedEmpty)
 	defer c.Close()
 
 	ctx := context.Background()
@@ -207,10 +234,8 @@ func TestOpen_Close(t *testing.T) {
 }
 
 func TestCountNauvis_Empty(t *testing.T) {
-	c := setupTestDB(t)
+	c := setupTestDB(t, seedSchema)
 	defer c.Close()
-
-	createSchema(t, c)
 
 	ctx := context.Background()
 	n, err := c.CountNauvis(ctx)
@@ -223,11 +248,8 @@ func TestCountNauvis_Empty(t *testing.T) {
 }
 
 func TestNauvis(t *testing.T) {
-	c := setupTestDB(t)
+	c := setupTestDB(t, seedData)
 	defer c.Close()
-
-	createSchema(t, c)
-	insertTestData(t, c)
 
 	ctx := context.Background()
 
@@ -300,11 +322,8 @@ func TestNauvis(t *testing.T) {
 }
 
 func TestROR(t *testing.T) {
-	c := setupTestDB(t)
+	c := setupTestDB(t, seedData)
 	defer c.Close()
-
-	createSchema(t, c)
-	insertTestData(t, c)
 
 	ctx := context.Background()
 
@@ -360,11 +379,8 @@ func TestROR(t *testing.T) {
 }
 
 func TestRetractions(t *testing.T) {
-	c := setupTestDB(t)
+	c := setupTestDB(t, seedData)
 	defer c.Close()
-
-	createSchema(t, c)
-	insertTestData(t, c)
 
 	ctx := context.Background()
 
@@ -409,11 +425,8 @@ func TestRetractions(t *testing.T) {
 }
 
 func TestMatches(t *testing.T) {
-	c := setupTestDB(t)
+	c := setupTestDB(t, seedData)
 	defer c.Close()
-
-	createSchema(t, c)
-	insertTestData(t, c)
 
 	ctx := context.Background()
 
@@ -459,11 +472,8 @@ func TestMatches(t *testing.T) {
 }
 
 func TestViews(t *testing.T) {
-	c := setupTestDB(t)
+	c := setupTestDB(t, seedData)
 	defer c.Close()
-
-	createSchema(t, c)
-	insertTestData(t, c)
 
 	ctx := context.Background()
 
@@ -481,11 +491,8 @@ func TestViews(t *testing.T) {
 }
 
 func TestTables(t *testing.T) {
-	c := setupTestDB(t)
+	c := setupTestDB(t, seedData)
 	defer c.Close()
-
-	createSchema(t, c)
-	insertTestData(t, c)
 
 	ctx := context.Background()
 	tables, err := c.Tables(ctx)
@@ -512,11 +519,8 @@ func TestTables(t *testing.T) {
 }
 
 func TestClient_Count(t *testing.T) {
-	c := setupTestDB(t)
+	c := setupTestDB(t, seedData)
 	defer c.Close()
-
-	createSchema(t, c)
-	insertTestData(t, c)
 
 	ctx := context.Background()
 
@@ -534,6 +538,17 @@ func TestNewFromDB(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "test.duckdb")
 
+	// Open is read-only, so create the file first.
+	conn, err := duckdb.NewConnector(dbPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wdb := sql.OpenDB(conn)
+	if _, err := wdb.ExecContext(context.Background(), "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+	wdb.Close()
+
 	c, err := Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -550,5 +565,3 @@ func TestNewFromDB(t *testing.T) {
 	}
 	_ = tables
 }
-
-

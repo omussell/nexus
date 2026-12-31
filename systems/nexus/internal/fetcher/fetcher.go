@@ -425,7 +425,7 @@ func insertIfNew(ctx context.Context, s *store.Store, source, target, rel, evide
 }
 
 func openDuckDB(path string) (*sql.DB, error) {
-	conn, err := duckdb.NewConnector(path, nil)
+	conn, err := duckdb.NewConnector(path+"?access_mode=read_only", nil)
 	if err != nil {
 		return nil, fmt.Errorf("duckdb connect: %w", err)
 	}
