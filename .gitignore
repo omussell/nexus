@@ -43,6 +43,9 @@ systems/fulgora/ror/output/
 systems/fulgora/retractionwatch/output/
 systems/fulgora/openfunderregistry/output/
 
+# gleba
+systems/gleba/gleba
+
 # nauvis
 systems/nauvis/nauvis
 systems/nauvis/out
