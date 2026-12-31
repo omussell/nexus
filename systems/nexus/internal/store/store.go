@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/nexus/nexus/internal/db"
@@ -333,6 +334,56 @@ func (s *Store) GetCroidMeta(ctx context.Context, croid string) (CroidMeta, erro
 		System:    system,
 		CreatedAt: row.CreatedAt,
 	}, nil
+}
+
+// ReplaceEntityCroids replaces the entity CROID mappings recorded for one
+// fulgora source in a single transaction: the mappings are a full snapshot of
+// what the fetch resolved from fulgora for that source. An empty mapping
+// clears the source's rows.
+func (s *Store) ReplaceEntityCroids(ctx context.Context, source string, mappings map[string]string) error {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM entity_croids WHERE source = ?`, source); err != nil {
+		return fmt.Errorf("clear %s entity croids: %w", source, err)
+	}
+	ids := make([]string, 0, len(mappings))
+	for id := range mappings {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if len(ids) > 0 {
+		stmt, err := tx.PrepareContext(ctx, `INSERT INTO entity_croids (source, entity_id, croid) VALUES (?, ?, ?)`)
+		if err != nil {
+			return fmt.Errorf("prepare entity croid insert: %w", err)
+		}
+		defer stmt.Close()
+		for _, id := range ids {
+			if _, err := stmt.ExecContext(ctx, source, id, mappings[id]); err != nil {
+				return fmt.Errorf("insert %s entity croid %s: %w", source, id, err)
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit entity croids: %w", err)
+	}
+	return nil
+}
+
+// EntityCroid returns the CROID fulgora minted for the entity identifier of
+// the given source, or sql.ErrNoRows when the fetch recorded no such entity.
+func (s *Store) EntityCroid(ctx context.Context, source, entityID string) (string, error) {
+	var croid string
+	err := s.conn.QueryRowContext(ctx,
+		`SELECT croid FROM entity_croids WHERE source = ? AND entity_id = ?`,
+		source, entityID).Scan(&croid)
+	if err != nil {
+		return "", err
+	}
+	return croid, nil
 }
 
 // ListByTarget returns all relationships where the given CROID is the target.

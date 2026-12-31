@@ -122,6 +122,18 @@ func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *
 		return fmt.Errorf("query member entity croids: %w", err)
 	}
 
+	// Record the entity CROIDs the fetch resolved, one snapshot per fulgora
+	// source, so the nexus service can look an entity's CROID up by id.
+	for source, croids := range map[string]map[string]string{
+		"ror":             rorEntityCroids,
+		"retractionwatch": retrEntityCroids,
+		"member_info":     memberEntityCroids,
+	} {
+		if err := nexusStore.ReplaceEntityCroids(ctx, source, croids); err != nil {
+			return fmt.Errorf("record %s entity croids: %w", source, err)
+		}
+	}
+
 	// Collect matching triplets: nauvis DOI → relationship kinds.
 	nauvisItemMatchesMap := make(map[string]*NauvisItemMatches)
 	unresolvedRorIDs := 0

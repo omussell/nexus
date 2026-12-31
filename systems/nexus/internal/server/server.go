@@ -10,6 +10,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -34,13 +35,15 @@ func New(st *store.Store, logf func(format string, args ...any)) *Server {
 
 // Handler returns the http.Handler exposing:
 //
-//	GET /croid/{croid} -> all relationships + CROID record (200) or 404
-//	GET /healthz       -> liveness probe
-//	GET /              -> service banner
+//	GET /croid/{croid}              -> all relationships + CROID record (200) or 404
+//	GET /entity/{source}/{entity_id} -> the fulgora entity CROID the fetch resolved (200) or 404
+//	GET /healthz                    -> liveness probe
+//	GET /                           -> service banner
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.handleRoot)
 	mux.HandleFunc("GET /croid/{croid}", s.handleCroid)
+	mux.HandleFunc("GET /entity/{source}/{entity_id}", s.handleEntity)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	return withLogging(mux, s.logf)
 }
@@ -64,8 +67,30 @@ type errorBody struct {
 func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{
 		"service":   "nexus",
-		"endpoints": "GET /croid/{croid}",
+		"endpoints": "GET /croid/{croid}, GET /entity/{source}/{entity_id}",
 	})
+}
+
+type entityView struct {
+	Source   string `json:"source"`
+	EntityID string `json:"entity_id"`
+	Croid    string `json:"croid"`
+}
+
+func (s *Server) handleEntity(w http.ResponseWriter, r *http.Request) {
+	source := r.PathValue("source")
+	entityID := r.PathValue("entity_id")
+	croid, err := s.store.EntityCroid(r.Context(), source, entityID)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, errorBody{Error: "entity not found"})
+		return
+	}
+	if err != nil {
+		s.logf("GET /entity/%s/%s: %v", source, entityID, err)
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: "internal error"})
+		return
+	}
+	writeJSON(w, http.StatusOK, entityView{Source: source, EntityID: entityID, Croid: croid})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

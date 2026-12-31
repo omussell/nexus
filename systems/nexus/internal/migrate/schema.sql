@@ -37,3 +37,13 @@ CREATE TABLE IF NOT EXISTS relationship_evidence (
     relationship_id   INTEGER PRIMARY KEY REFERENCES relationships(id),
     evidence          TEXT
 );
+
+-- Entity CROIDs the fetch resolved from the fulgora registry (one per
+-- fulgora entity identifier, keyed by source), so the service can look up
+-- an entity's CROID by source and id.
+CREATE TABLE IF NOT EXISTS entity_croids (
+    source    TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    croid     TEXT NOT NULL,
+    PRIMARY KEY (source, entity_id)
+);

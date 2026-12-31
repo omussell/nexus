@@ -312,6 +312,16 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		if !foundRetracts {
 			t.Fatal("missing retracts relationship for nauvis item 3")
 		}
+
+		// The fetch recorded every entity CROID it resolved from fulgora.
+		ndb := openSQLiteDB(t, nexusPath)
+		var n int
+		if err := ndb.QueryRow(`SELECT COUNT(*) FROM entity_croids WHERE source = 'ror'`).Scan(&n); err != nil {
+			t.Fatalf("count ror entity_croids: %v", err)
+		}
+		if n != 2 {
+			t.Fatalf("ror entity_croids = %d, want 2", n)
+		}
 	})
 
 	t.Run("idempotent — no duplicates on second run", func(t *testing.T) {
@@ -853,6 +863,17 @@ func TestRunGeneratesMemberRelationships(t *testing.T) {
 			if r.Evidence != memberEvidence {
 				t.Fatalf("%s evidence = %q, want %q", r.Relationship, r.Evidence, memberEvidence)
 			}
+		}
+
+		// The fetch recorded the entity CROIDs it resolved, so nexus can
+		// look a member's CROID up by id.
+		ndb := openSQLiteDB(t, nexusPath)
+		var gotCroid string
+		if err := ndb.QueryRow(`SELECT croid FROM entity_croids WHERE source = 'member_info' AND entity_id = '140'`).Scan(&gotCroid); err != nil {
+			t.Fatalf("query entity_croids: %v", err)
+		}
+		if gotCroid != memberCroid {
+			t.Fatalf("entity_croids member 140 = %q, want %q", gotCroid, memberCroid)
 		}
 	})
 

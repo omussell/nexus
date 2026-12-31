@@ -538,6 +538,32 @@ func TestMemberReportPage(t *testing.T) {
 	if strings.Contains(html, "<th>Present</th>") || strings.Contains(html, "<th>Coverage</th>") {
 		t.Error("member page still renders the present/total/coverage table")
 	}
+	// The nexus stub knows no entity CROIDs: no CROID line.
+	if strings.Contains(html, "croid-sub") {
+		t.Error("member page should not show a CROID line when nexus holds none")
+	}
+}
+
+func TestMemberReportPageCroid(t *testing.T) {
+	cfg := Config{
+		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusNotFound, `{"error":"entity not found"}`),
+		GlebaURL:  glebaStub(t, http.StatusNotFound, `{"error":"not found"}`, http.StatusNotFound, "", http.StatusOK, reportBody),
+		NexusURL: stubHandler(t, func(w http.ResponseWriter, r *http.Request) bool {
+			if r.URL.Path == "/entity/member_info/140" {
+				writeStub(w, http.StatusOK, `{"source":"member_info","entity_id":"140","croid":"`+memberCroid+`"}`)
+				return true
+			}
+			return false
+		}),
+	}
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/members/140")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	want := `<h2 class="croid-sub">CROID: <code>` + memberCroid + `</code></h2>`
+	if !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("member page missing %q", want)
+	}
 }
 
 func TestMemberReportPeriodAll(t *testing.T) {

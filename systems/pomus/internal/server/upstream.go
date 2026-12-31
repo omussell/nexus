@@ -284,6 +284,19 @@ func (u *Upstreams) Entity(ctx context.Context, croid string) (*Entity, error) {
 	}, nil
 }
 
+// EntityCroid fetches the CROID nexus resolved for one fulgora entity
+// identifier — e.g. a roster member by member id.
+func (u *Upstreams) EntityCroid(ctx context.Context, source, entityID string) (string, error) {
+	var resp struct {
+		Croid string `json:"croid"`
+	}
+	target := u.nexus + "/entity/" + url.PathEscape(source) + "/" + url.PathEscape(entityID)
+	if err := u.getJSON(ctx, target, &resp); err != nil {
+		return "", err
+	}
+	return resp.Croid, nil
+}
+
 // Relationships fetches the relationship edges from nexus.
 func (u *Upstreams) Relationships(ctx context.Context, croid string) ([]Relationship, error) {
 	var resp []struct {

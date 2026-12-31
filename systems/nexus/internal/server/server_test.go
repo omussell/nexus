@@ -307,3 +307,45 @@ func TestHandleCroid_ReciprocalSuppression(t *testing.T) {
 		t.Error("member: the is-deposited-by phrasing should be suppressed")
 	}
 }
+
+func TestHandleEntity(t *testing.T) {
+	tmpDir := t.TempDir()
+	st := openNexusStore(t, tmpDir+"/nexus.db")
+	ctx := context.Background()
+
+	const memberCroid = "testcroideeeeeeeeeeeeeeeeeeeeeeee"
+	if err := st.ReplaceEntityCroids(ctx, "member_info", map[string]string{"140": memberCroid}); err != nil {
+		t.Fatalf("ReplaceEntityCroids: %v", err)
+	}
+
+	srv := server.New(st, nil)
+	handler := srv.Handler()
+
+	get := func(path string) (int, map[string]any) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("parse JSON: %v", err)
+		}
+		return rec.Code, body
+	}
+
+	code, body := get("/entity/member_info/140")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	if body["source"] != "member_info" || body["entity_id"] != "140" || body["croid"] != memberCroid {
+		t.Errorf("body = %v, want member_info/140/%s", body, memberCroid)
+	}
+
+	code, body = get("/entity/member_info/999999")
+	if code != http.StatusNotFound {
+		t.Fatalf("unknown entity: status = %d, want 404", code)
+	}
+	if body["error"] != "entity not found" {
+		t.Errorf("unknown entity error = %v, want 'entity not found'", body["error"])
+	}
+}

@@ -234,6 +234,7 @@ type membersView struct {
 // card per relevant key metadata element showing a single percentage.
 type memberPageView struct {
 	ID       int64
+	Croid    string // the entity CROID nexus resolved for the member, when known
 	Name     string
 	Meta     string
 	Notice   string
@@ -466,6 +467,10 @@ func (s *Server) handleMember(w http.ResponseWriter, r *http.Request) {
 		period = memberPeriods[1].key // the upstream default: current records
 	}
 	page.Name = rep.Name
+	// The entity CROID nexus resolved for this member, when nexus knows it.
+	if croid, err := s.up.EntityCroid(r.Context(), "member_info", strconv.FormatInt(id, 10)); err == nil {
+		page.Croid = croid
+	}
 	switch {
 	case rep.Location != "" && len(rep.Prefixes) > 0:
 		page.Meta = rep.Location + " · DOI prefixes " + strings.Join(rep.Prefixes, ", ")
