@@ -13,16 +13,16 @@
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798724843"
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798732753"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798724843"
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798732753"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798724843" media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798724843"
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798732753" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798732753"
         media="screen" />
 
     <script>
-        var DOCTAVE_TIMESTAMP = "1798724843";
+        var DOCTAVE_TIMESTAMP = "1798732753";
         var BASE_PATH = "/";
         var color = localStorage.getItem('doctave-color')
 
@@ -73,6 +73,7 @@
                             <li><a href=".">README</a></li>
                             <li><a class="active" href="how-it-works.html">How-it-works</a></li>
                             <li><a href="storage-optimization.html">Storage-optimization</a></li>
+                            <li><a href="adding-a-dataset.html">Adding-a-dataset</a></li>
                     </ul>
                     <span id='light-dark-mode-switch'>
                         <svg xmlns="http://www.w3.org/2000/svg" id="dark-mode-icon" viewBox="0 0 20 20" fill="currentColor">
@@ -112,7 +113,8 @@ matching DOI.</li>
 projection over the loaded tables — they never copy data.</p>
 <p>Vulcanus can also match the member id each Nauvis record carries (<code>record.member</code>)
 against the <code>member_info</code> roster, building a <code>member_records</code> view (<code>-match-members</code>)
-that exposes each record next to its member's id and primary name.</p>
+that exposes each record next to its member's id and primary name, and a
+<code>member_work_matches</code> table with the same join plus member_info provenance.</p>
 <p>The ROR matching (<code>-match-ror</code>) extracts DOI, funder names, and affiliation names
 from the <code>nauvis</code> records, matches them against the ROR database in DuckDB using
 a parallel worker pool, and writes results to <code>ror_funder_matches</code> and
@@ -206,7 +208,8 @@ JOIN retractionwatch AS r
 <p>The view is a no-op if either <code>nauvis</code> or <code>retractionwatch</code> table is absent,
 so providers can be ingested at different times.</p>
 <h4 id="member-matching-(-runmembermatches-)">Member matching (<code>RunMemberMatches</code>)</h4>
-<p>When <code>-match-members</code> is set, Vulcanus rebuilds the <code>member_records</code> view:</p>
+<p>When <code>-match-members</code> is set, Vulcanus rebuilds the <code>member_records</code> view and
+the <code>member_work_matches</code> table:</p>
 <p><strong><code>member_records</code> view</strong> — joins Nauvis against member_info on the member id:</p>
 <pre><code class="language-sql">CREATE OR REPLACE VIEW member_records AS
 SELECT
@@ -218,9 +221,21 @@ FROM nauvis AS n
 JOIN member_info AS m
   ON json_extract_string(n.record, '$.member') = m.member_id
 </code></pre>
+<p><strong><code>member_work_matches</code> table</strong> — the same join materialised, with the
+member_info dataset provenance stamped on every row, so downstream systems
+(Nexus) can build member↔work relationships with evidence:</p>
+<pre><code class="language-sql">CREATE TABLE member_work_matches (
+    nauvis_item_doi  TEXT,
+    member_id        TEXT,
+    member_name      TEXT,
+    dataset_version  TEXT,
+    dataset_croid    TEXT
+)
+</code></pre>
 <p>Records whose <code>member</code> field is absent, or whose member id is not in the roster,
-drop out of the inner join. The view is a no-op if either <code>nauvis</code> or
-<code>member_info</code> table is absent, so providers can be ingested at different times.</p>
+drop out of the inner join. Both are no-ops if either <code>nauvis</code> or
+<code>member_info</code> table is absent, so providers can be ingested at different times.
+The table is dropped and recreated on each run so results are idempotent.</p>
 <h4 id="ror-matching-(-runrormatches-)">ROR matching (<code>RunRORMatches</code>)</h4>
 <p>When <code>-match-ror</code> is set, Vulcanus:</p>
 <ol>
@@ -281,7 +296,7 @@ matching carries, derived from matching across the full dataset).</p>
 <li>If <code>-only</code> includes nauvis: open the Nauvis store, ingest files into DuckDB.</li>
 <li>If <code>-only</code> includes fulgora: open the Fulgora store, ingest files into DuckDB.</li>
 <li>If <code>-match-retractions</code>: rebuild the <code>retractions</code> view.</li>
-<li>If <code>-match-members</code>: rebuild the <code>member_records</code> view.</li>
+<li>If <code>-match-members</code>: rebuild the <code>member_records</code> view and the <code>member_work_matches</code> table.</li>
 <li>If <code>-match-ror</code>: run ROR matching against nauvis records.</li>
 <li>If <code>-match-citations</code>: run citation matching against nauvis records.</li>
 <li>Exit.</li>
@@ -635,11 +650,11 @@ it adds views and match tables on top of the source data.</p>
             </div>
         </div>
     </div>
-    <script type="text/javascript" src="assets/katex.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/mermaid.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/elasticlunr.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/prism.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/doctave-app.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/katex.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798732753"></script>
 
     <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
 

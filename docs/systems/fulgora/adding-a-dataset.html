@@ -1,0 +1,292 @@
+<!doctype html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+
+    <title>Adding-a-dataset</title>
+    <meta name="description" content="Documentation for FULGORA">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
+        rel="stylesheet">
+
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798732753"
+        media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798732753"
+        media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798732753" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798732753"
+        media="screen" />
+
+    <script>
+        var DOCTAVE_TIMESTAMP = "1798732753";
+        var BASE_PATH = "/";
+        var color = localStorage.getItem('doctave-color')
+
+        if (color === 'dark') {
+            document.getElementsByTagName('html')[0].classList.remove('light');
+            document.getElementsByTagName('html')[0].classList.add('dark');
+        } else {
+            document.getElementsByTagName('html')[0].classList.remove('dark');
+            document.getElementsByTagName('html')[0].classList.add('light');
+        }
+    </script>
+
+    <link rel="icon" href="assets/xml.svg" type="image/svg+xml">
+<style>.dark .logo img { filter: invert(1); }</style>
+</head>
+
+<body>
+    <label for='menu-toggle-switch' class='menu-toggle-button'>
+        ☰
+    </label>
+    <input type="checkbox" id="menu-toggle-switch" value='0' />
+    <div class='page'>
+        <div class='header'>
+            <div class='logo'>
+                <a href=".">
+                    <img src="assets/radio-tower.svg" alt='FULGORA logo'></img>
+                </a>
+                <h2 class='project-name'>
+                    <a href=".">
+                        FULGORA
+                    </a>
+                </h2>
+            </div>
+            <div class='search'>
+                <form id='search-form'>
+                    <input type='text' id='search-box' autocomplete="off" placeholder="Search..."></input>
+                    <span class='search-icon'>S</span>
+                    <ul id='search-results'></ul>
+                </form>
+            </div>
+            <div class='header-dummy-right'>
+            </div>
+        </div>
+        <div class='container'>
+            <div class='sidebar-left'>
+                <nav class='site-nav'>
+                    <ul>
+                            <li><a href=".">README</a></li>
+                            <li><a class="active" href="adding-a-dataset.html">Adding-a-dataset</a></li>
+                    </ul>
+                    <span id='light-dark-mode-switch'>
+                        <svg xmlns="http://www.w3.org/2000/svg" id="dark-mode-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z" />
+                        </svg>
+                
+                        <svg xmlns="http://www.w3.org/2000/svg" id="light-mode-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" clip-rule="evenodd" />
+                        </svg>
+                    </span>
+                </nav>
+            </div>
+            <div class='doctave-content'>
+                <h1 id="adding-a-new-dataset">Adding a New Dataset</h1>
+<p>This page walks through adding a new third-party dataset (e.g. OpenCitations,
+OpenAlex, a funder registry) to Fulgora, so the rest of the pipeline can pick
+it up. Fulgora's job ends at collection: the standardized NDJSON output, the
+registry rows, the CROIDs, and the Parquet export. What happens after that is
+covered by <code>systems/vulcanus/docs/adding-a-dataset.md</code> (ingest + matching)
+and <code>systems/aquilo/docs/adding-a-dataset.md</code> (publishing).</p>
+<pre><code>upstream provider ──fetch──▶ Fulgora (registry + NDJSON + Parquet + CROIDs)
+                                   │
+                                   ▼
+                    Vulcanus ingests ──▶ Aquilo publishes
+</code></pre>
+<p>The canonical in-code guides live in the package comments of
+<code>internal/source/source.go</code> and <code>internal/sources/sources.go</code>; this page is
+the operational checklist around them.</p>
+<h2 id="1.-implement-the-source-package">1. Implement the source package</h2>
+<p>Create <code>internal/source/&lt;name&gt;/&lt;name&gt;.go</code> implementing the <code>Source</code>
+interface:</p>
+<table>
+<thead>
+<tr>
+<th>method</th>
+<th>job</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Name() string</code></td>
+<td>the source identifier; used as the directory name under the data root, the database key, and the DuckDB table name downstream</td>
+</tr>
+<tr>
+<td><code>CheckLatest(ctx) (*source.Latest, error)</code></td>
+<td>query the upstream (HTTP API, git repo, ...) and report the newest <strong>version label</strong> and <strong>download URL</strong> without downloading the file</td>
+</tr>
+<tr>
+<td><code>Process(ctx, version, rawPath, outRoot) (string, error)</code></td>
+<td>parse the raw file and write the standardized NDJSON under <code>outRoot</code> with <code>output.JSONFile</code>; return the output path</td>
+</tr>
+<tr>
+<td><code>ConvertParquet(data []byte) ([]byte, error)</code></td>
+<td>convert the NDJSON to Parquet bytes via a row struct with <code>parquet</code> tags; return <code>nil</code> if Parquet is not wanted</td>
+</tr>
+</tbody>
+</table>
+<p>Skeleton:</p>
+<pre><code class="language-go">package mysource
+
+import (
+    &quot;context&quot;
+    &quot;github.com/nexus/fulgora/internal/output&quot;
+    &quot;github.com/nexus/fulgora/internal/source&quot;
+)
+
+const name = &quot;mysource&quot;
+
+type Source struct {
+    client *http.Client
+}
+
+func New() *Source { return &amp;Source{client: &amp;http.Client{Timeout: 30 * time.Second}} }
+
+func (s *Source) Name() string { return name }
+func (s *Source) CheckLatest(ctx context.Context) (*source.Latest, error) { ... }
+func (s *Source) Process(ctx context.Context, version, rawPath, outRoot string) (string, error) {
+    // Parse rawPath -&gt; transform -&gt; output.JSONFile(rows, outRoot, name+&quot;-&quot;+version)
+}
+func (s *Source) ConvertParquet(data []byte) ([]byte, error) { ... }
+</code></pre>
+<p>Rules the collector depends on:</p>
+<ul>
+<li><strong>The version label must change whenever the data changes.</strong> Skip/dedup is
+keyed on <code>(source, version)</code>; a stable label means new data is never
+downloaded. For sources without explicit versioning, derive the label from
+the upstream commit date or the current date (see <code>retractionwatch</code>).</li>
+<li><strong>Network use is collection-time only.</strong> All upstream calls belong in
+<code>CheckLatest</code>/<code>Process</code>. No other system queries external APIs at runtime
+(repo-wide rule).</li>
+<li><strong>Write output atomically.</strong> Use <code>output.JSONFile</code> (temp file + rename);
+never leave partial content behind. The download helper
+<code>source.Download</code> already does this for the raw file.</li>
+<li><strong>One goroutine per source.</strong> Sources run in parallel during <code>fetch</code> and
+must not share mutable state; construct everything inside <code>New</code>/<code>Process</code>.</li>
+</ul>
+<h3 id="entity-croids-(optional)">Entity CROIDs (optional)</h3>
+<p>If the dataset's records carry stable identifiers (ROR IDs, DOIs, member
+ids, ...), also implement <code>source.EntityIDSource</code>:</p>
+<pre><code class="language-go">func (s *Source) EntityIDs(data []byte) ([]string, error)
+</code></pre>
+<p>The collector then mints a CROID for every identifier (cro_type = source
+name, cro_value = entity id, system = <code>fulgora</code>) and records the
+identifier → CROID mapping in the <code>entities</code> table. Downstream systems use
+this to reference individual records and to build relationships — if you
+skip this step, the dataset can still be ingested, but nothing downstream
+can point at its individual records.</p>
+<h2 id="2.-register-the-source">2. Register the source</h2>
+<p>Add one entry to the registry map in <code>internal/sources/sources.go</code> (plus the
+import):</p>
+<pre><code class="language-go">&quot;mysource&quot;: func() source.Source { return mysource.New() },
+</code></pre>
+<p><code>fetch</code>/<code>status</code> with no source arguments then include it automatically.</p>
+<h2 id="3.-test">3. Test</h2>
+<p>Add a test file in the package exercising <code>CheckLatest</code> and <code>Process</code> with
+<code>httptest</code> or inline fixtures (see <code>ror_test.go</code>, <code>retractionwatch_test.go</code>),
+then run <code>go test ./...</code> from <code>systems/fulgora</code>. Tests must not hit the real
+upstream API.</p>
+<h2 id="4.-collect">4. Collect</h2>
+<p>With the CROID service running (<code>croid -addr :9090 -db croid.db</code> from
+<code>systems/croid</code>):</p>
+<pre><code class="language-bash">cd systems/fulgora
+./fulgora fetch -croid-url http://localhost:9090 -parquet-dir mysource/parquet mysource
+./fulgora status mysource
+</code></pre>
+<p>One <code>fetch</code> run then produces, automatically:</p>
+<ul>
+<li>raw file at <code>&lt;root&gt;/mysource/initial_input/mysource-&lt;version&gt;_&lt;timestamp&gt;.&lt;ext&gt;</code></li>
+<li>NDJSON output at <code>&lt;root&gt;/mysource/output/mysource-&lt;version&gt;.json</code></li>
+<li>registry rows: <code>datasets</code> (with the dataset CROID) and the <code>latest</code> pointer</li>
+<li>consolidated Parquet next to the NDJSON, and <code>mysource/parquet/&lt;croid&gt;.parquet</code></li>
+<li>dataset CROID (cro_type <code>dataset</code>, cro_value <code>mysource:&lt;version&gt;</code>) and, if
+<code>EntityIDSource</code> is implemented, one entity CROID per identifier in the
+<code>entities</code> table</li>
+</ul>
+<p>Re-running is idempotent: a recorded <code>(source, version)</code> is skipped, and
+entity CROIDs missing from an old version are backfilled.</p>
+<h2 id="5.-what-picks-it-up-automatically">5. What picks it up automatically</h2>
+<ul>
+<li><strong>Discovery service:</strong> <code>fulgora serve</code> exposes the new source through
+<code>GET /latest/mysource</code> and <code>GET /latest/mysource/history</code> with no changes.</li>
+<li><strong>Vulcanus:</strong> the next fulgora ingest creates a <code>mysource</code> table in DuckDB
+holding the raw records (one JSON <code>record</code> column per row). Denormalized
+columns and matching are opt-in — see <code>systems/vulcanus/docs/adding-a-dataset.md</code>.</li>
+</ul>
+            </div>
+            <div class='sidebar-right'>
+                <div class='page-nav' id='page-nav'>
+                    <p class='page-nav-header'>On this page</p>
+                    <ul>
+                        <li class='page-nav-level-1'>
+                            <a href='#adding-a-new-dataset'>Adding a New Dataset</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#1.-implement-the-source-package'>1. Implement the source package</a>
+                        </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#entity-croids-(optional)'>Entity CROIDs (optional)</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#2.-register-the-source'>2. Register the source</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#3.-test'>3. Test</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#4.-collect'>4. Collect</a>
+                        </li>
+                        <li class='page-nav-level-2'>
+                            <a href='#5.-what-picks-it-up-automatically'>5. What picks it up automatically</a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            <div class='wave-container'>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320">
+                    <path fill-opacity="0.35"
+                        d="M0,192L60,213.3C120,235,240,277,360,277.3C480,277,600,235,720,192C840,149,960,107,1080,122.7C1200,139,1320,213,1380,250.7L1440,288L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                    <path fill-opacity="0.5"
+                        d="M0,160L60,181.3C120,203,240,245,360,229.3C480,213,600,139,720,138.7C840,139,960,213,1080,229.3C1200,245,1320,203,1380,181.3L1440,160L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                    <path fill-opacity="0.2"
+                        d="M0,224L60,197.3C120,171,240,117,360,117.3C480,117,600,171,720,186.7C840,203,960,181,1080,186.7C1200,192,1320,224,1380,240L1440,256L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z">
+                    </path>
+                </svg>
+                <p>Powered by <a href='https://cli.doctave.com' target='_blank'>Doctave</a></p>
+            </div>
+        </div>
+    </div>
+    <script type="text/javascript" src="assets/katex.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798732753"></script>
+
+    <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
+
+    <script>
+        // Don't reset scrolling on livereload
+        window.addEventListener('scroll', function () {
+            localStorage.setItem('doctave-scrollPosition', window.scrollY);
+
+            dragRightMenu();
+        }, false);
+
+        window.addEventListener('load', function () {
+            if (localStorage.getItem('doctave-scrollPosition') !== null)
+                window.scrollTo(0, localStorage.getItem('doctave-scrollPosition'));
+
+            document.getElementById('menu-toggle-switch').addEventListener('change', function (e) {
+                disableScrollifMenuOpen();
+            });
+        }, false);
+    </script>
+</body>
+
+</html>

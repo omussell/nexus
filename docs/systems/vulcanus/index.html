@@ -13,16 +13,16 @@
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798724843"
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798732753"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798724843"
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798732753"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798724843" media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798724843"
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798732753" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798732753"
         media="screen" />
 
     <script>
-        var DOCTAVE_TIMESTAMP = "1798724843";
+        var DOCTAVE_TIMESTAMP = "1798732753";
         var BASE_PATH = "/";
         var color = localStorage.getItem('doctave-color')
 
@@ -73,6 +73,7 @@
                             <li><a class="active" href=".">README</a></li>
                             <li><a href="how-it-works.html">How-it-works</a></li>
                             <li><a href="storage-optimization.html">Storage-optimization</a></li>
+                            <li><a href="adding-a-dataset.html">Adding-a-dataset</a></li>
                     </ul>
                     <span id='light-dark-mode-switch'>
                         <svg xmlns="http://www.w3.org/2000/svg" id="dark-mode-icon" viewBox="0 0 20 20" fill="currentColor">
@@ -98,7 +99,7 @@
 <li><strong>JSON Parquet Support:</strong> When the <code>-parquet</code> flag is given, Vulcanus reads Parquet files via DuckDB's <code>read_parquet()</code> function, converting columns back to JSON via <code>to_json(row(*))</code> to preserve the existing table schema.</li>
 <li><strong>Faithful Preservation:</strong> Ingests raw JSON records verbatim into a <code>JSON</code> column in DuckDB — one row per record.</li>
 <li><strong>Retraction Matching:</strong> Optional <code>-match-retractions</code> flag rebuilds the <code>retractions</code> view, which pairs each Nauvis record with its <code>retractionwatch</code> notice on the paper's DOI.</li>
-<li><strong>Member Matching:</strong> Optional <code>-match-members</code> flag rebuilds the <code>member_records</code> view, which pairs each Nauvis record with the Crossref member its <code>member</code> id refers to in the <code>member_info</code> roster.</li>
+<li><strong>Member Matching:</strong> Optional <code>-match-members</code> flag rebuilds the <code>member_records</code> view, which pairs each Nauvis record with the Crossref member its <code>member</code> id refers to in the <code>member_info</code> roster, and the <code>member_work_matches</code> table with the same join plus member_info provenance.</li>
 <li><strong>ROR Matching:</strong> Optional <code>-match-ror</code> flag runs ROR entity matching against nauvis records, finding matching funder and affiliation organizations.</li>
 <li><strong>Table Reset:</strong> Each run empties the target tables before re-inserting, so re-running replaces the previous snapshot rather than accumulating duplicates.</li>
 </ul>
@@ -167,7 +168,7 @@
 <tr>
 <td><code>-match-members</code></td>
 <td><code>false</code></td>
-<td>Run member matching (rebuild the <code>member_records</code> view) after ingestion</td>
+<td>Run member matching (rebuild the <code>member_records</code> view and <code>member_work_matches</code> table) after ingestion</td>
 </tr>
 <tr>
 <td><code>-match-ror</code></td>
@@ -267,11 +268,11 @@ go run github.com/nexus/fulgora collect -root /data/fulgora -parquet-dir /data/f
             </div>
         </div>
     </div>
-    <script type="text/javascript" src="assets/katex.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/mermaid.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/elasticlunr.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/prism.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/doctave-app.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/katex.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798732753"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798732753"></script>
 
     <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
 

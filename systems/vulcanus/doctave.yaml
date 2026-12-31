@@ -6,3 +6,4 @@ navigation:
   - path: docs/index.md
   - path: docs/how-it-works.md
   - path: docs/storage-optimization.md
+  - path: docs/adding-a-dataset.md

@@ -39,6 +39,7 @@ NEXUS is a prototype monorepo linking metadata from journals, articles, books, a
 ## Key Conventions & Gotchas
 
 - **No runtime external APIs**: never query external APIs at runtime. Data is stored locally and read from there. Network use only at collection time (fulgora), versioned.
+- **Adding a new dataset**: follow the per-system guides `systems/fulgora/docs/adding-a-dataset.md` (collection), `systems/vulcanus/docs/adding-a-dataset.md` (ingest/matching), `systems/aquilo/docs/adding-a-dataset.md` (publishing); read the relevant one before implementing each stage.
 - **SQLite concurrency**: Always `MaxOpenConns(1)` with concurrent workers (e.g., `nauvis/internal/store`, `croid/internal/server`)
 - **Module boundary**: Each system in `systems/` is self-contained with its own `go.mod`, `docs/`, `internal/`
 - **Go version**: Systems use `go 1.27.0`

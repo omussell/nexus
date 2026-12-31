@@ -4,3 +4,4 @@ colors:
 logo: assets/radio-tower.svg
 navigation:
   - path: docs/index.md
+  - path: docs/adding-a-dataset.md
