@@ -100,6 +100,25 @@ func aquiloStub(t *testing.T, croidStatus int, croidBody string, dsStatus int, d
 	})
 }
 
+// croidStub serves identity resolutions: each key is the decoded path after
+// /identity/ ("cro_type/system/cro_value", DOIs and ROR URLs decoded) and the
+// value the CROID to answer with; an identity absent from the map 404s.
+func croidStub(t *testing.T, resolutions map[string]string) string {
+	t.Helper()
+	return stubHandler(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasPrefix(r.URL.Path, "/identity/") {
+			return false
+		}
+		croid, ok := resolutions[strings.TrimPrefix(r.URL.Path, "/identity/")]
+		if !ok {
+			writeStub(w, http.StatusNotFound, `{"error":"identity not found"}`)
+			return true
+		}
+		writeStub(w, http.StatusOK, `{"croid":"`+croid+`"}`)
+		return true
+	})
+}
+
 func stubHandler(t *testing.T, fn func(http.ResponseWriter, *http.Request) bool) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +151,7 @@ func newTestServer(t *testing.T) *Server {
 		AquiloURL: aquiloStub(t, http.StatusOK, aquiloBody, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusNotFound, `{"error":"entity not found"}`),
 		GlebaURL:  stubUpstream(t, "/stats/", http.StatusOK, glebaBody),
 		NexusURL:  stubUpstream(t, "/croid/", http.StatusOK, nexusBody),
+		CroidURL:  croidStub(t, nil),
 	})
 }
 
@@ -170,6 +190,17 @@ func TestHome(t *testing.T) {
 		"Test examples",
 		"/croid/_NuKI31J0Nz5g42odvXxHtsV8vXnzM7a",
 		"<code>_NuKI31J0Nz5g42odvXxHtsV8vXnzM7a</code>",
+		// The identifier lookup list below the CROID search.
+		"<h2>Look up by identifier</h2>",
+		`action="/lookup"`,
+		`name="type" value="doi"`,
+		`name="type" value="ror"`,
+		`name="type" value="member"`,
+		`name="type" value="retraction"`,
+		">DOI</label>",
+		">ROR ID</label>",
+		">Member ID</label>",
+		">Retraction DOI</label>",
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("home page missing %q", want)
@@ -571,6 +602,125 @@ func TestCroidRedirect(t *testing.T) {
 	}
 }
 
+func TestLookupRedirects(t *testing.T) {
+	// Every identifier type resolves through croid to its CROID page: DOIs
+	// normalise (resolver URLs stripped, lower-cased), ROR IDs expand to the
+	// entity ID form fulgora minted CROIDs for.
+	res := map[string]string{
+		"DOI/nauvis/10.1000/xyz":                            testCroid,
+		"ror/fulgora/https://ror.org/01gb56c55":             entityCroid,
+		"member_info/fulgora/140":                           memberCroid,
+		"retractionwatch/fulgora/10.1016/j.jcv.2024.106123": retractionCroid,
+	}
+	cfg := Config{
+		AquiloURL: aquiloStub(t, http.StatusNotFound, "", http.StatusNotFound, "", http.StatusNotFound, ""),
+		GlebaURL:  stubUpstream(t, "/stats/", http.StatusNotFound, ""),
+		NexusURL:  stubUpstream(t, "/croid/", http.StatusNotFound, ""),
+		CroidURL:  croidStub(t, res),
+	}
+	srv := newTestServerConfig(t, cfg)
+	for _, tc := range []struct{ target, want string }{
+		{"/lookup?type=doi&id=10.1000/xyz", "/croid/" + testCroid},
+		{"/lookup?type=doi&id=https://doi.org/10.1000/XYZ", "/croid/" + testCroid},
+		{"/lookup?type=ror&id=01gb56c55", "/croid/" + entityCroid},
+		{"/lookup?type=ror&id=https://ror.org/01gb56c55", "/croid/" + entityCroid},
+		{"/lookup?type=member&id=140", "/croid/" + memberCroid},
+		{"/lookup?type=retraction&id=10.1016/j.jcv.2024.106123", "/croid/" + retractionCroid},
+	} {
+		rec := do(t, srv, http.MethodGet, tc.target)
+		if rec.Code != http.StatusFound {
+			t.Fatalf("%s: status = %d, want 302", tc.target, rec.Code)
+		}
+		if got := rec.Header().Get("Location"); got != tc.want {
+			t.Errorf("%s: Location = %q, want %q", tc.target, got, tc.want)
+		}
+	}
+}
+
+func TestLookupEmptyAndUnknownType(t *testing.T) {
+	srv := newTestServer(t)
+	for _, target := range []string{"/lookup", "/lookup?type=doi", "/lookup?type=nope&id=x"} {
+		rec := do(t, srv, http.MethodGet, target)
+		if rec.Code != http.StatusFound {
+			t.Fatalf("%s: status = %d, want 302", target, rec.Code)
+		}
+		if got := rec.Header().Get("Location"); got != "/" {
+			t.Errorf("%s: Location = %q, want /", target, got)
+		}
+	}
+}
+
+func TestLookupNotFound(t *testing.T) {
+	cfg := Config{
+		AquiloURL: aquiloStub(t, http.StatusNotFound, "", http.StatusNotFound, "", http.StatusNotFound, ""),
+		GlebaURL:  stubUpstream(t, "/stats/", http.StatusNotFound, ""),
+		NexusURL:  stubUpstream(t, "/croid/", http.StatusNotFound, ""),
+		CroidURL:  croidStub(t, nil),
+	}
+	srv := newTestServerConfig(t, cfg)
+
+	rec := do(t, srv, http.MethodGet, "/lookup?type=doi&id=10.9999/nope")
+	if rec.Code != http.StatusFound {
+		t.Fatalf("status = %d, want 302", rec.Code)
+	}
+	want := "/?lookup_err=notfound&lookup_type=doi&lookup_id=10.9999%2Fnope"
+	if got := rec.Header().Get("Location"); got != want {
+		t.Fatalf("Location = %q, want %q", got, want)
+	}
+
+	// The notice renders on the home page.
+	rec = do(t, srv, http.MethodGet, want)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("home status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	for _, s := range []string{"no match", "no DOI found", "10.9999/nope"} {
+		if !strings.Contains(html, s) {
+			t.Errorf("home page missing %q", s)
+		}
+	}
+
+	// An identifier that is not valid in its family (a DOI typed as a ROR
+	// ID) fails normalization and reports not-found without calling croid.
+	rec = do(t, srv, http.MethodGet, "/lookup?type=ror&id=10.9999/nope")
+	if rec.Code != http.StatusFound {
+		t.Fatalf("ror status = %d, want 302", rec.Code)
+	}
+	if got := rec.Header().Get("Location"); !strings.Contains(got, "lookup_err=notfound") {
+		t.Errorf("Location = %q, want it to carry lookup_err=notfound", got)
+	}
+}
+
+func TestLookupServiceDown(t *testing.T) {
+	croidURL := stubHandler(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasPrefix(r.URL.Path, "/identity/") {
+			return false
+		}
+		writeStub(w, http.StatusInternalServerError, "")
+		return true
+	})
+	cfg := Config{
+		AquiloURL: aquiloStub(t, http.StatusNotFound, "", http.StatusNotFound, "", http.StatusNotFound, ""),
+		GlebaURL:  stubUpstream(t, "/stats/", http.StatusNotFound, ""),
+		NexusURL:  stubUpstream(t, "/croid/", http.StatusNotFound, ""),
+		CroidURL:  croidURL,
+	}
+	srv := newTestServerConfig(t, cfg)
+
+	rec := do(t, srv, http.MethodGet, "/lookup?type=member&id=140")
+	if rec.Code != http.StatusFound {
+		t.Fatalf("status = %d, want 302", rec.Code)
+	}
+	loc := rec.Header().Get("Location")
+	if !strings.Contains(loc, "lookup_err=error") {
+		t.Fatalf("Location = %q, want it to carry lookup_err=error", loc)
+	}
+	rec = do(t, srv, http.MethodGet, loc)
+	if !strings.Contains(rec.Body.String(), "could not be reached") {
+		t.Error("home page does not report the unreachable service")
+	}
+}
+
 func TestNotFound(t *testing.T) {
 	rec := do(t, newTestServer(t), http.MethodGet, "/nope")
 	if rec.Code != http.StatusNotFound {
@@ -608,6 +758,7 @@ func membersTestConfig(t *testing.T, statsStatus int, membersStatus int, members
 		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusNotFound, `{"error":"entity not found"}`),
 		GlebaURL:  glebaStub(t, statsStatus, `{"error":"not found"}`, membersStatus, membersBody, reportStatus, reportBody),
 		NexusURL:  stubUpstream(t, "/croid/", http.StatusNotFound, `{"error":"not found"}`),
+		CroidURL:  croidStub(t, nil),
 	}
 }
 

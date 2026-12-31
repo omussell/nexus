@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -105,5 +106,31 @@ func TestCreateValidation(t *testing.T) {
 		if _, err := s.Create(context.Background(), id); err == nil {
 			t.Errorf("case %d: expected error for %+v", i, id)
 		}
+	}
+}
+
+// TestGetByIdentity verifies the read-only lookup returns the minted record
+// and sql.ErrNoRows for an identity that has no CROID — without minting.
+func TestGetByIdentity(t *testing.T) {
+	s := openStore(t)
+	id := Identity{CroType: "DOI", CroValue: "10.5555/999", System: "nauvis"}
+
+	if _, err := s.GetByIdentity(context.Background(), id); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("unknown identity: GetByIdentity = %v, want sql.ErrNoRows", err)
+	}
+
+	rec, err := s.Create(context.Background(), id)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	got, err := s.GetByIdentity(context.Background(), id)
+	if err != nil {
+		t.Fatalf("GetByIdentity: %v", err)
+	}
+	if got.Croid != rec.Croid || got.CroValue != id.CroValue {
+		t.Errorf("GetByIdentity = %+v, want croid %q value %q", got, rec.Croid, id.CroValue)
+	}
+	if got.Created {
+		t.Error("GetByIdentity should not report Created")
 	}
 }

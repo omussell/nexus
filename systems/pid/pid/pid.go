@@ -1,4 +1,5 @@
-// Package pid provides DOI handling utilities for the Nexus systems.
+// Package pid provides identifier handling utilities for the Nexus systems:
+// DOIs and ROR identifiers.
 //
 // DOIs are [Digital Object Identifiers][doi], ISO 26324 identifiers used across
 // many domains — not just scholarly works.  They are opaque identifiers that
@@ -13,18 +14,25 @@
 //   - No code assumes prefix length, structure, or ownership from the prefix
 //     (Falsehoods 2, 4, 12).
 //
+// [Research Organization Registry][ror] identifiers are the opposite: their
+// format is fully specified, so NormalizeRORURL() renders the preferred
+// https://ror.org/<id> form from any accepted input and IsValidROR() checks
+// the documented pattern plus the generator's checksum.
+//
 // The library is based on the observations in
 //
 //	Falsehoods Programmers Believe About DOIs
 //	https://pardalotus.tech/posts/2024-10-02-falsehoods-programmers-believe-about-dois/
 //
 // [doi]: https://doi.org/10.5281/zenodo.3532593
+// [ror]: https://ror.readme.io/docs/identifier
 package pid
 
 //go:generate go run golang.org/x/tools/cmd/goimports@latest -w .
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -324,6 +332,54 @@ func RenderURL(doi string) string {
 // displaying).
 func ResolveURL(doi string) string {
 	return RenderURL(doi)
+}
+
+// ---------------------------------------------------------------------------
+// ROR identifiers
+// ---------------------------------------------------------------------------
+
+// rorIDRe matches the unique string of a ROR identifier: a leading zero, then
+// 6 characters of base 32 Crockford (lower-case letters or digits, excluding
+// "i", "l", "o", "u"), then 2 concluding digits — the pattern from
+// https://ror.readme.io/docs/identifier.
+var rorIDRe = regexp.MustCompile(`^0[a-hj-km-np-tv-z0-9]{6}[0-9]{2}$`)
+
+// crockfordAlphabet is the base 32 Crockford alphabet, lower-cased, in the
+// order the ROR generator encodes with: 0-9, then A-Z excluding I, L, O, U.
+const crockfordAlphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+
+// IsValidROR reports whether id is a valid ROR unique string: the documented
+// pattern plus the ISO/IEC 7064 checksum the ROR generator computes over the
+// identifier's first 7 characters.  Every identifier in the ROR registry
+// passes both checks.  The bare unique string is expected, not the URL form;
+// input is trimmed and lower-cased first.
+func IsValidROR(id string) bool {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if !rorIDRe.MatchString(id) {
+		return false
+	}
+	n := 0
+	for i := 1; i < 7; i++ {
+		n = n*32 + strings.IndexByte(crockfordAlphabet, id[i])
+	}
+	checksum := int(id[7]-'0')*10 + int(id[8]-'0')
+	return 98-((n*100)%97) == checksum
+}
+
+// NormalizeRORURL returns the preferred form of a ROR identifier — the full
+// URL https://ror.org/<id> — from any form the ROR API recognizes: the full
+// URL, ror.org/<id>, or the bare unique string.  It fails when the input is
+// not a valid ROR identifier (see IsValidROR).
+func NormalizeRORURL(raw string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.TrimPrefix(s, "https://")
+	s = strings.TrimPrefix(s, "http://")
+	s = strings.TrimPrefix(s, "ror.org/")
+	s = strings.Trim(s, "/")
+	if !IsValidROR(s) {
+		return "", &urlParseError{raw, "not a ROR identifier"}
+	}
+	return "https://ror.org/" + s, nil
 }
 
 // ---------------------------------------------------------------------------

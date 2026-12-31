@@ -13,16 +13,16 @@
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798724843"
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798733578"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798724843"
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798733578"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798724843" media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798724843"
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798733578" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798733578"
         media="screen" />
 
     <script>
-        var DOCTAVE_TIMESTAMP = "1798724843";
+        var DOCTAVE_TIMESTAMP = "1798733578";
         var BASE_PATH = "/";
         var color = localStorage.getItem('doctave-color')
 
@@ -122,6 +122,14 @@
 <li><code>200 OK</code>: Success.</li>
 <li><code>404 Not Found</code>: CROID does not exist.</li>
 </ul>
+<h3 id="resolve-an-identity">Resolve an Identity</h3>
+<p><strong>GET</strong> <code>/identity/{cro_type}/{system}/{cro_value}</code></p>
+<p>Looks up the CROID already minted for an identity, without minting a new one. This is the read-only half of <code>POST /croid</code>: callers that already know an object's identity (a DOI, a ROR URL, a member id, …) can resolve it to its CROID here instead of minting. <code>cro_value</code> is percent-encoded when it contains <code>/</code> (DOIs, ROR URLs); the response body is identical to <code>GET /croid/{croid}</code>.</p>
+<p><strong>Responses:</strong></p>
+<ul>
+<li><code>200 OK</code>: Identity has a CROID.</li>
+<li><code>404 Not Found</code>: No CROID was ever minted for this identity.</li>
+</ul>
 <h2 id="implementation-details">Implementation Details</h2>
 <ul>
 <li><strong>Language:</strong> Go 1.27</li>
@@ -189,6 +197,9 @@ same CROID.</p>
                         <li class='page-nav-level-3'>
                             <a href='#retrieve-metadata'>Retrieve Metadata</a>
                         </li>
+                        <li class='page-nav-level-3'>
+                            <a href='#resolve-an-identity'>Resolve an Identity</a>
+                        </li>
                         <li class='page-nav-level-2'>
                             <a href='#implementation-details'>Implementation Details</a>
                         </li>
@@ -220,11 +231,11 @@ same CROID.</p>
             </div>
         </div>
     </div>
-    <script type="text/javascript" src="assets/katex.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/mermaid.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/elasticlunr.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/prism.js?v=1798724843"></script>
-    <script type="text/javascript" src="assets/doctave-app.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/katex.js?v=1798733578"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798733578"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798733578"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798733578"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798733578"></script>
 
     <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
 

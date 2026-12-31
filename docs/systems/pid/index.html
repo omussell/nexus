@@ -13,16 +13,16 @@
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798724844"
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798733579"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798724844"
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798733579"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798724844" media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798724844"
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798733579" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798733579"
         media="screen" />
 
     <script>
-        var DOCTAVE_TIMESTAMP = "1798724844";
+        var DOCTAVE_TIMESTAMP = "1798733579";
         var BASE_PATH = "/";
         var color = localStorage.getItem('doctave-color')
 
@@ -84,11 +84,11 @@
                 </nav>
             </div>
             <div class='doctave-content'>
-                <h1 id="pid-—-doi-handling-library">PID — DOI Handling Library</h1>
-<p>Shared library for working with <a href="https://doi.org/10.5281/zenodo.3532593">Digital Object Identifiers (DOIs)</a> across the
-Nexus systems. Every system that touches DOIs should use this library instead
-of ad-hoc string handling: nauvis, croid, fulgora, vulcanus, nexus, and aquilo
-all import it.</p>
+                <h1 id="pid-—-identifier-handling-library">PID — Identifier Handling Library</h1>
+<p>Shared library for working with <a href="https://doi.org/10.5281/zenodo.3532593">Digital Object Identifiers (DOIs)</a> and
+<a href="https://ror.readme.io/docs/identifier">Research Organization Registry (ROR)</a> identifiers across the Nexus
+systems. Every system that touches either should use this library instead of
+ad-hoc string handling.</p>
 <h2 id="design">Design</h2>
 <p>The library is built around a small set of falsehoods programmers tend to make
 about DOIs (see <code>falsehoods-programmers-believe-about-dois.md</code> in the repo root).</p>
@@ -139,6 +139,14 @@ about DOIs (see <code>falsehoods-programmers-believe-about-dois.md</code> in the
 <td><a href="https://pkg.go.dev/github.com/nexus/pid#ResolveURL"><code>ResolveURL</code></a></td>
 <td>Build a resolver URL for a given DOI.</td>
 </tr>
+<tr>
+<td><a href="https://pkg.go.dev/github.com/nexus/pid#IsValidROR"><code>IsValidROR</code></a></td>
+<td>Check a ROR unique string — pattern plus the generator's checksum.</td>
+</tr>
+<tr>
+<td><a href="https://pkg.go.dev/github.com/nexus/pid#NormalizeRORURL"><code>NormalizeRORURL</code></a></td>
+<td>Render the preferred <code>https://ror.org/&lt;id&gt;</code> form from any accepted ROR input.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="example">Example</h2>
@@ -156,6 +164,10 @@ doi, err := pid.FromResolverURL(&quot;https://dx.doi.org/10.5555/abc&quot;)
 // Render for display
 url := pid.RenderURL(&quot;10.5555/xyz&quot;)
 // url == &quot;https://doi.org/10.5555/xyz&quot;
+
+// ROR identifier: any accepted form renders to the preferred URL
+ror, err := pid.NormalizeRORURL(&quot;ror.org/02mhbdp94&quot;)
+// ror == &quot;https://ror.org/02mhbdp94&quot;
 </code></pre>
             </div>
             <div class='sidebar-right'>
@@ -163,7 +175,7 @@ url := pid.RenderURL(&quot;10.5555/xyz&quot;)
                     <p class='page-nav-header'>On this page</p>
                     <ul>
                         <li class='page-nav-level-1'>
-                            <a href='#pid-—-doi-handling-library'>PID — DOI Handling Library</a>
+                            <a href='#pid-—-identifier-handling-library'>PID — Identifier Handling Library</a>
                         </li>
                         <li class='page-nav-level-2'>
                             <a href='#design'>Design</a>
@@ -196,11 +208,11 @@ url := pid.RenderURL(&quot;10.5555/xyz&quot;)
             </div>
         </div>
     </div>
-    <script type="text/javascript" src="assets/katex.js?v=1798724844"></script>
-    <script type="text/javascript" src="assets/mermaid.js?v=1798724844"></script>
-    <script type="text/javascript" src="assets/elasticlunr.js?v=1798724844"></script>
-    <script type="text/javascript" src="assets/prism.js?v=1798724844"></script>
-    <script type="text/javascript" src="assets/doctave-app.js?v=1798724844"></script>
+    <script type="text/javascript" src="assets/katex.js?v=1798733579"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798733579"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798733579"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798733579"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798733579"></script>
 
     <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
 

@@ -188,7 +188,7 @@ cd "$AQUILO_DIR" && ./aquilo status \
 echo ""
 echo "=== Step 8/8: pomus (home page smoke check on port $POMUS_PORT) ==="
 cd "$POMUS_DIR"
-./pomus -addr ":${POMUS_PORT}" &
+./pomus -addr ":${POMUS_PORT}" -croid "$CROID_URL" &
 POMUS_PID=$!
 
 for i in $(seq 1 10); do

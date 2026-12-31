@@ -103,6 +103,40 @@ func TestGetUnknown(t *testing.T) {
 	}
 }
 
+func TestIdentityLookup(t *testing.T) {
+	srv := newTestServer(t)
+	_, created := post(t, srv, map[string]string{
+		"cro_type":  "DOI",
+		"cro_value": "10.5555/12345678",
+		"system":    "nauvis",
+	})
+	croid, _ := created["croid"].(string)
+
+	// The DOI carries a slash: it is percent-encoded in the path.
+	req := httptest.NewRequest(http.MethodGet, "/identity/DOI/nauvis/10.5555%2F12345678", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET identity status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var got map[string]any
+	json.Unmarshal(rec.Body.Bytes(), &got)
+	if got["croid"] != croid {
+		t.Errorf("identity croid = %v, want %q", got["croid"], croid)
+	}
+	if got["cro_value"] != "10.5555/12345678" {
+		t.Errorf("identity cro_value = %v, want \"10.5555/12345678\"", got["cro_value"])
+	}
+
+	// An identity that was never minted 404s — and mints nothing.
+	req = httptest.NewRequest(http.MethodGet, "/identity/DOI/nauvis/10.5555%2Fnever-minted", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown identity status = %d, want 404; body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCreateMissingFields(t *testing.T) {
 	srv := newTestServer(t)
 	cases := []map[string]string{

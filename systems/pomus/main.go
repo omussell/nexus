@@ -1,9 +1,10 @@
 // Command pomus serves the frontend for the nexus pipeline: server-rendered,
 // HTML-first pages that present the data owned by the other systems — article
 // metadata from aquilo, citation statistics and member participation reports
-// from gleba, relationships from nexus, and fulgora dataset records via
-// aquilo. The upstreams are read over HTTP at request time; each section
-// degrades on its own when a service is unreachable.
+// from gleba, relationships from nexus, fulgora dataset records via aquilo,
+// and identifier resolution from croid. The upstreams are read over HTTP at
+// request time; each section degrades on its own when a service is
+// unreachable.
 package main
 
 import (
@@ -32,6 +33,7 @@ func main() {
 	aquiloURL := flag.String("aquilo", envOr("POMUS_AQUILO_URL", "http://localhost:8080"), "aquilo base URL (article metadata)")
 	glebaURL := flag.String("gleba", envOr("POMUS_GLEBA_URL", "http://localhost:8091"), "gleba base URL (citation statistics)")
 	nexusURL := flag.String("nexus", envOr("POMUS_NEXUS_URL", "http://localhost:8080"), "nexus base URL (relationships)")
+	croidURL := flag.String("croid", envOr("POMUS_CROID_URL", "http://localhost:9090"), "croid base URL (identifier resolution)")
 	flag.Parse()
 
 	lg := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -39,6 +41,7 @@ func main() {
 		AquiloURL: *aquiloURL,
 		GlebaURL:  *glebaURL,
 		NexusURL:  *nexusURL,
+		CroidURL:  *croidURL,
 	}, lg); err != nil {
 		log.Fatalf("pomus: %v", err)
 	}

@@ -399,6 +399,19 @@ form.search input {
   margin-bottom: 0;
 }
 
+/* Each identifier lookup row is one form: a fixed-width label beside the
+   input, so the labels line up down the list. */
+form.search.lookup {
+  margin-bottom: 0.5rem;
+}
+
+form.search.lookup label {
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0;
+  white-space: nowrap;
+}
+
 fieldset {
   margin: 0 0 var(--pomus-spacing);
   padding: var(--pomus-spacing);

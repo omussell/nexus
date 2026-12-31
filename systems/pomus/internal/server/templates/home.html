@@ -20,8 +20,26 @@
 				<input type="text" name="croid" placeholder="e.g. SqZexjYKBxxnUh5jmFvNSpYGlsaCQ2m7" aria-label="CROID">
 				<button type="submit">Look up</button>
 			</form>
-			<p>Try an example article: <code>{{.ExampleArticle.Croid}}</code> — copy and paste it into the box.</p>
-		</section>
+		<p>Try an example article: <code>{{.ExampleArticle.Croid}}</code> — copy and paste it into the box.</p>
+	</section>
+
+	<section>
+		<h2>Look up by identifier</h2>
+		<p>Already have an identifier? Open the page of the entity it names:</p>
+		{{if .LookupErr}}
+		{{if eq .LookupErr "notfound"}}<p><mark>no match</mark> — no {{.LookupLabel}} found for "{{.LookupID}}".</p>
+		{{else}}<p><mark>unavailable</mark> — the croid service could not be reached.</p>
+		{{end}}
+		{{end}}
+		{{range .Lookups}}
+		<form class="search lookup" action="/lookup" method="get">
+			<input type="hidden" name="type" value="{{.Key}}">
+			<label for="lookup-{{.Key}}">{{.Label}}</label>
+			<input id="lookup-{{.Key}}" type="text" name="id" placeholder="{{.Placeholder}}" aria-label="{{.Label}}">
+			<button type="submit">Look up</button>
+		</form>
+		{{end}}
+	</section>
 
 		<section>
 			<h2>How it fits together</h2>

@@ -17,22 +17,25 @@ import (
 // unknown (HTTP 404).
 var ErrNotFound = errors.New("not found")
 
-// Upstreams holds the base URLs of the services pomus reads article data
-// from: aquilo (metadata), gleba (statistics), nexus (relationships).
+// Upstreams holds the base URLs of the services pomus reads from: aquilo
+// (metadata), gleba (statistics), nexus (relationships), croid (identifier
+// resolution).
 type Upstreams struct {
 	aquilo string
 	gleba  string
 	nexus  string
+	croid  string
 	client *http.Client
 }
 
 // NewUpstreams builds Upstreams from base URLs; trailing slashes are
 // trimmed.
-func NewUpstreams(aquilo, gleba, nexus string) *Upstreams {
+func NewUpstreams(aquilo, gleba, nexus, croid string) *Upstreams {
 	return &Upstreams{
 		aquilo: strings.TrimRight(aquilo, "/"),
 		gleba:  strings.TrimRight(gleba, "/"),
 		nexus:  strings.TrimRight(nexus, "/"),
+		croid:  strings.TrimRight(croid, "/"),
 		client: &http.Client{Timeout: 5 * time.Second},
 	}
 }
@@ -290,6 +293,22 @@ func (u *Upstreams) EntityCroid(ctx context.Context, source, entityID string) (s
 		Croid string `json:"croid"`
 	}
 	target := u.nexus + "/entity/" + url.PathEscape(source) + "/" + url.PathEscape(entityID)
+	if err := u.getJSON(ctx, target, &resp); err != nil {
+		return "", err
+	}
+	return resp.Croid, nil
+}
+
+// IdentityCroid fetches the CROID croid minted for one research-object
+// identity: the DOI of an article (DOI/nauvis), a ROR organization
+// (ror/fulgora), a roster member (member_info/fulgora), or a retraction
+// notice (retractionwatch/fulgora). The value is percent-encoded so DOIs and
+// ROR URLs carrying "/" survive as one path segment.
+func (u *Upstreams) IdentityCroid(ctx context.Context, croType, system, value string) (string, error) {
+	var resp struct {
+		Croid string `json:"croid"`
+	}
+	target := u.croid + "/identity/" + url.PathEscape(croType) + "/" + url.PathEscape(system) + "/" + url.PathEscape(value)
 	if err := u.getJSON(ctx, target, &resp); err != nil {
 		return "", err
 	}

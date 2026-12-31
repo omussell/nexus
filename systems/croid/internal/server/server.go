@@ -103,6 +103,10 @@ func (s *Server) MintCroid(ctx context.Context, id Identity) (Record, bool, erro
 //
 //	GET  /croid/{croid}  -> record (200) or 404
 //	POST /croid          -> create (201) or dedupe returning existing (200)
+//	GET  /identity/{cro_type}/{system}/{cro_value} -> the record for an
+//	                       identity (200) or 404, without minting; cro_value
+//	                       is percent-encoded when it contains "/" (DOIs, ROR
+//	                       URLs)
 //
 // plus a liveness probe at GET /healthz and a service banner at GET /.
 func (s *Server) Handler() http.Handler {
@@ -110,6 +114,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.handleRoot)
 	mux.HandleFunc("GET /croid/{croid}", s.handleGet)
 	mux.HandleFunc("POST /croid", s.handleCreate)
+	mux.HandleFunc("GET /identity/{cro_type}/{system}/{cro_value}", s.handleIdentity)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	return withLogging(mux, s.logf)
 }
@@ -137,7 +142,7 @@ const maxBodyBytes = 64 * 1024
 func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{
 		"service":   "croid",
-		"endpoints": "POST /croid, GET /croid/{croid}",
+		"endpoints": "POST /croid, GET /croid/{croid}, GET /identity/{cro_type}/{system}/{cro_value}",
 	})
 }
 
@@ -194,6 +199,27 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusCreated
 	}
 	writeJSON(w, status, toResponse(record))
+}
+
+func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
+	// Trim the identity fields exactly as Create does, so a lookup matches
+	// whatever POST /croid minted for the same identity.
+	id := store.Identity{
+		CroType:  strings.TrimSpace(r.PathValue("cro_type")),
+		CroValue: strings.TrimSpace(r.PathValue("cro_value")),
+		System:   strings.TrimSpace(r.PathValue("system")),
+	}
+	record, err := s.store.GetByIdentity(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, errorBody{Error: "identity not found"})
+		return
+	}
+	if err != nil {
+		s.logf("GET /identity/%s/%s: %v", id.CroType, id.System, err)
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: "internal error"})
+		return
+	}
+	writeJSON(w, http.StatusOK, toResponse(record))
 }
 
 func toResponse(r store.Record) croIDResponse {

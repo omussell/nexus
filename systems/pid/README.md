@@ -1,10 +1,12 @@
-# pid — DOI handling library
+# pid — identifier handling library
 
-Shared library for working with [Digital Object Identifiers (DOIs)][doi] across the
-Nexus systems.  Every system that touches DOIs should use this library instead
-of ad-hoc string handling.
+Shared library for working with [Digital Object Identifiers (DOIs)][doi] and
+[Research Organization Registry (ROR)][ror] identifiers across the Nexus
+systems. Every system that touches either should use this library instead of
+ad-hoc string handling.
 
 [doi]: https://doi.org/10.5281/zenodo.3532593
+[ror]: https://ror.readme.io/docs/identifier
 
 ## Design
 
@@ -34,6 +36,8 @@ about DOIs (see [Falsehoods Programmers Believe About DOIs][falsehoods]).
 | [`FromHandleURL`](https://pkg.go.dev/github.com/nexus/pid#FromHandleURL) | Parse a Handle proxy URL and return the logical DOI. |
 | [`FromResolverURL`](https://pkg.go.dev/github.com/nexus/pid#FromResolverURL) | Parse a resolver URL (doi.org, dx.doi.org, etc.) and return the DOI. |
 | [`ResolveURL`](https://pkg.go.dev/github.com/nexus/pid#ResolveURL) | Build a resolver URL for a given DOI. |
+| [`IsValidROR`](https://pkg.go.dev/github.com/nexus/pid#IsValidROR) | Check a ROR unique string — pattern plus the generator's checksum. |
+| [`NormalizeRORURL`](https://pkg.go.dev/github.com/nexus/pid#NormalizeRORURL) | Render the preferred `https://ror.org/<id>` form from any accepted ROR input. |
 
 ## Example
 
@@ -52,4 +56,8 @@ doi, err := pid.FromResolverURL("https://dx.doi.org/10.5555/abc")
 // Render for display
 url := pid.RenderURL("10.5555/xyz")
 // url == "https://doi.org/10.5555/xyz"
+
+// ROR identifier: any accepted form renders to the preferred URL
+ror, err := pid.NormalizeRORURL("ror.org/02mhbdp94")
+// ror == "https://ror.org/02mhbdp94"
 ```

@@ -502,3 +502,68 @@ func TestNormalize_Trim(t *testing.T) {
 		t.Errorf("padded DOI should normalise equal to clean DOI")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// ROR identifiers
+// ---------------------------------------------------------------------------
+
+func TestIsValidROR(t *testing.T) {
+	tests := []struct {
+		input string
+		want  bool
+	}{
+		// Real registry identifiers (docs example plus fulgora rows).
+		{"02mhbdp94", true},
+		{"01h0zpd94", true},
+		{"01gb56c55", true},
+		{"000025p04", true},
+		{" 01H0ZPD94 ", true}, // trimmed and lower-cased first
+		{"", false},
+		{"12mhbdp94", false},                 // unique string must start with a zero
+		{"02mhbdp9", false},                  // too short
+		{"02mhbdp9x", false},                 // last two characters are a digit checksum
+		{"0ilbbbb94", false},                 // Crockford excludes i, l, o, u
+		{"01h0zpd95", false},                 // checksum does not match
+		{"https://ror.org/02mhbdp94", false}, // URL form, not the unique string
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got := IsValidROR(tt.input)
+			if got != tt.want {
+				t.Errorf("IsValidROR(%q) = %v, want %v", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNormalizeRORURL(t *testing.T) {
+	const want = "https://ror.org/02mhbdp94"
+	for _, in := range []string{
+		"02mhbdp94",
+		"ror.org/02mhbdp94",
+		"https://ror.org/02mhbdp94",
+		"http://ror.org/02mhbdp94",
+		"https://ror.org/02mhbdp94/",
+		"  02MHBDP94  ",
+	} {
+		got, err := NormalizeRORURL(in)
+		if err != nil {
+			t.Errorf("NormalizeRORURL(%q): %v", in, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("NormalizeRORURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, in := range []string{
+		"",
+		"01h0zpd95",              // checksum does not match
+		"about",                  // a ROR web page, not an identifier
+		"https://ror.org/about",  // ditto
+		"10.1021/acsanm.4c02176", // a DOI is not a ROR identifier
+	} {
+		if got, err := NormalizeRORURL(in); err == nil {
+			t.Errorf("NormalizeRORURL(%q) = %q, want an error", in, got)
+		}
+	}
+}

@@ -121,6 +121,12 @@ func (s *Store) Create(ctx context.Context, id Identity) (Record, error) {
 	return Record{}, err
 }
 
+// GetByIdentity returns the record for the given identity without minting —
+// the read-only half of Create. sql.ErrNoRows when the identity has no CROID.
+func (s *Store) GetByIdentity(ctx context.Context, id Identity) (Record, error) {
+	return s.getByIdentity(ctx, id)
+}
+
 func (s *Store) getByIdentity(ctx context.Context, id Identity) (Record, error) {
 	row, err := s.q.GetCroidByIdentity(ctx, db.GetCroidByIdentityParams{
 		CroType:  id.CroType,

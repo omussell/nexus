@@ -18,6 +18,7 @@ The pages read the upstream services over HTTP at request time:
 | `-aquilo` | `POMUS_AQUILO_URL` | `http://localhost:8080` | article metadata (`GET /croid/{croid}`), dataset metadata (`GET /dataset/{croid}`) |
 | `-gleba` | `POMUS_GLEBA_URL` | `http://localhost:8091` | citation statistics (`GET /stats/{croid}`), member participation reports (`GET /members`, `GET /members/{id}`) |
 | `-nexus` | `POMUS_NEXUS_URL` | `http://localhost:8080` | relationships (`GET /croid/{croid}`) |
+| `-croid` | `POMUS_CROID_URL` | `http://localhost:9090` | identifier resolution (`GET /identity/{cro_type}/{system}/{cro_value}`) |
 
 Point the flags at wherever the services actually listen (aquilo and nexus
 both default to `:8080`, so at least one must be overridden when both run).
@@ -30,6 +31,7 @@ notice, and the rest of the page still renders.
 Pages:
 
 - `GET /` — lookup home
+- `GET /lookup` — resolve an identifier to its CROID and redirect (`?type=doi|ror|member|retraction`, `?id=`); croid mints every identity
 - `GET /croid/{croid}` — article page: metadata (aquilo), statistics (gleba), relationships (nexus); or, when the CROID is a fulgora dataset, a dataset page: registry metadata (aquilo ← fulgora), relationships (nexus)
 - `GET /members` — participation member search (`?q=`, `?limit=`): member ids, names, record counts (gleba)
 - `GET /members/{id}` — one member's participation report, Crossref participation-report style (`?period=`, `?type=`): date and work-type filters, and one percentage per relevant key metadata element (gleba)

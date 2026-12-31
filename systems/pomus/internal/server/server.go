@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/nexus/pid/pid"
 )
 
 //go:embed templates/*.html
@@ -32,6 +34,7 @@ type Config struct {
 	AquiloURL string // article metadata
 	GlebaURL  string // citation statistics
 	NexusURL  string // relationships
+	CroidURL  string // identifier resolution (identifier -> CROID)
 }
 
 // Server is the pomus HTTP service.
@@ -74,7 +77,7 @@ func New(cfg Config, logf func(format string, args ...any)) (*Server, error) {
 		return nil, err
 	}
 	return &Server{
-		up:     NewUpstreams(cfg.AquiloURL, cfg.GlebaURL, cfg.NexusURL),
+		up:     NewUpstreams(cfg.AquiloURL, cfg.GlebaURL, cfg.NexusURL, cfg.CroidURL),
 		tmpls:  tmpls,
 		static: http.FS(static),
 		logf:   logf,
@@ -88,6 +91,8 @@ func New(cfg Config, logf func(format string, args ...any)) (*Server, error) {
 //	GET /croid/{croid}   -> the article page for one CROID, the dataset page
 //	                       when the CROID is a fulgora dataset, or the entity
 //	                       page when it is a fulgora entity record
+//	GET /lookup          -> resolve an identifier (?type=doi|ror|member|
+//	                       retraction, ?id=) to its CROID and redirect there
 //	GET /members         -> the participation member search (?q=, ?limit=)
 //	GET /members/{id}    -> one member's participation report
 //	GET /static/{file}   -> embedded styles and scripts
@@ -97,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.handleHome)
 	mux.HandleFunc("GET /croid", s.handleCroidRedirect)
 	mux.HandleFunc("GET /croid/{croid}", s.handleCroid)
+	mux.HandleFunc("GET /lookup", s.handleLookup)
 	mux.HandleFunc("GET /members", s.handleMembers)
 	mux.HandleFunc("GET /members/{id}", s.handleMember)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(s.static)))
@@ -209,17 +215,113 @@ var homeExamples = []homeExample{
 type homeView struct {
 	Examples       []homeExample
 	ExampleArticle homeExample // the first article example, for the search hint
+	Lookups        []lookupOption
+	LookupErr      string // "notfound" or "error" when the last lookup failed
+	LookupID       string // the identifier the failed lookup was for
+	LookupLabel    string // the display label of that identifier type
+}
+
+// lookupOption is one identifier form the home page offers next to its input:
+// the ?type= key handleLookup resolves, the display label, and the input
+// placeholder.
+type lookupOption struct {
+	Key         string
+	Label       string
+	Placeholder string
+}
+
+// lookupOptions are the identifier types the home page lists, in display
+// order. Every one resolves to a CROID minted by croid.
+var lookupOptions = []lookupOption{
+	{Key: "doi", Label: "DOI", Placeholder: "e.g. 10.1021/acsanm.4c02176"},
+	{Key: "ror", Label: "ROR ID", Placeholder: "e.g. 01h0zpd94"},
+	{Key: "member", Label: "Member ID", Placeholder: "e.g. 140"},
+	{Key: "retraction", Label: "Retraction DOI", Placeholder: "e.g. 10.1105/tpc.15.00595"},
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	view := homeView{Examples: homeExamples}
+	view := homeView{Examples: homeExamples, Lookups: lookupOptions}
 	for _, e := range homeExamples {
 		if e.Kind == "Article" {
 			view.ExampleArticle = e
 			break
 		}
 	}
+	// A failed lookup redirects back here with ?lookup_err=, ?lookup_type=
+	// and ?lookup_id=; render the notice for it.
+	q := r.URL.Query()
+	view.LookupErr = q.Get("lookup_err")
+	view.LookupID = q.Get("lookup_id")
+	for _, o := range lookupOptions {
+		if o.Key == q.Get("lookup_type") {
+			view.LookupLabel = o.Label
+		}
+	}
 	s.render(w, http.StatusOK, "home", view)
+}
+
+// handleLookup resolves a known identifier to its CROID and redirects to the
+// entity's page. ?type= selects the identifier family — doi, ror, member,
+// retraction — and ?id= its value; croid mints every identity, so all four
+// resolve through it. DOIs are normalised (resolver URLs stripped, lower-
+// cased) and ROR IDs expanded to the full URL fulgora minted entity CROIDs
+// for; the pid package does both. An unknown or unparsable identifier
+// redirects back to the home page with a notice.
+func (s *Server) handleLookup(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	typ, id := q.Get("type"), strings.TrimSpace(q.Get("id"))
+	if id == "" {
+		http.Redirect(w, r, "/", http.StatusFound)
+		return
+	}
+	fail := func(kind string) {
+		http.Redirect(w, r, "/?lookup_err="+url.QueryEscape(kind)+
+			"&lookup_type="+url.QueryEscape(typ)+
+			"&lookup_id="+url.QueryEscape(id), http.StatusFound)
+	}
+
+	var (
+		croid string
+		err   error
+	)
+	switch typ {
+	case "doi":
+		doi, nerr := pid.NormalizeURL(id)
+		if nerr != nil {
+			fail("notfound")
+			return
+		}
+		croid, err = s.up.IdentityCroid(r.Context(), "DOI", "nauvis", doi)
+	case "ror":
+		rorURL, nerr := pid.NormalizeRORURL(id)
+		if nerr != nil {
+			fail("notfound")
+			return
+		}
+		croid, err = s.up.IdentityCroid(r.Context(), "ror", "fulgora", rorURL)
+	case "member":
+		croid, err = s.up.IdentityCroid(r.Context(), "member_info", "fulgora", id)
+	case "retraction":
+		doi, nerr := pid.NormalizeURL(id)
+		if nerr != nil {
+			fail("notfound")
+			return
+		}
+		croid, err = s.up.IdentityCroid(r.Context(), "retractionwatch", "fulgora", doi)
+	default:
+		http.Redirect(w, r, "/", http.StatusFound)
+		return
+	}
+
+	if errors.Is(err, ErrNotFound) {
+		fail("notfound")
+		return
+	}
+	if err != nil {
+		fail("error")
+		return
+	}
+	http.Redirect(w, r, "/croid/"+url.PathEscape(croid), http.StatusFound)
 }
 
 // -- participation pages ------------------------------------------------------

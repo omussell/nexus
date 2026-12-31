@@ -47,6 +47,15 @@ Fetches the metadata associated with a specific CROID.
 - `200 OK`: Success.
 - `404 Not Found`: CROID does not exist.
 
+### Resolve an Identity
+**GET** `/identity/{cro_type}/{system}/{cro_value}`
+
+Looks up the CROID already minted for an identity, without minting a new one. This is the read-only half of `POST /croid`: callers that already know an object's identity (a DOI, a ROR URL, a member id, …) can resolve it to its CROID here instead of minting. `cro_value` is percent-encoded when it contains `/` (DOIs, ROR URLs); the response body is identical to `GET /croid/{croid}`.
+
+**Responses:**
+- `200 OK`: Identity has a CROID.
+- `404 Not Found`: No CROID was ever minted for this identity.
+
 ## Implementation Details
 
 - **Language:** Go 1.27
