@@ -124,7 +124,7 @@ if it does not exist. `resetTable(ctx, tx, name)` calls `ensureTable` and then
 Both use `quoted(name)` to safely embed table names in SQL — wrapping in double
 quotes and escaping embedded quotes.
 
-### 3. Matching — `internal/ingest/retractions.go` and `internal/ingest/ror_matches.go`
+### 3. Matching — `internal/ingest/retractions.go`, `internal/ingest/ror_matches.go` and `internal/ingest/citation_matches.go`
 
 #### Retraction matching (`RunRetractionMatches`)
 
@@ -162,6 +162,33 @@ When `-match-ror` is set, Vulcanus:
 The matching tables are reset (dropped and recreated) before each run so the
 results are idempotent.
 
+#### Citation matching (`RunCitationMatches`)
+
+When `-match-citations` is set, Vulcanus matches the reference lists of the
+nauvis records against the nauvis corpus itself, writing edges to
+`citation_matches` (`citing_doi`, `cited_doi`, `reference`, `method`,
+`confidence`). This rebuilds citation counts from the data rather than
+trusting any precomputed count:
+
+1. **Direct DOI references.** A reference carrying a `DOI` is an exact edge
+   (`method` `doi`, confidence 100) when the target DOI is in the corpus.
+2. **Title matching.** The rest are matched by the `citations` package:
+   reference strings are blocked against an inverted index of corpus title
+   tokens, candidates are scored with fuzzy title similarity
+   (`internal/match`), and author agreement corroborates weaker matches while
+   year disagreement vetoes them. Fragments shorter than three words and
+   matches below high confidence without author corroboration are rejected.
+
+The table is dropped and recreated before each run, so results are
+idempotent. Downstream systems (gleba) count edges per `cited_doi` to get
+citation statistics.
+
+The matcher's constants (score thresholds, the minimum reference length, the
+candidate caps) live in `internal/citations/citations.go` and are calibrated
+against the current test subset of the data; they should be revisited when
+the full dataset is available, along with any exclusion lists (as ROR
+matching carries, derived from matching across the full dataset).
+
 ### 4. Entry point — `main.go`
 
 `main.go` orchestrates the batch workflow:
@@ -176,6 +203,7 @@ results are idempotent.
 -parquet        Read Parquet files instead of JSON (default false)
 -match-ror      Run ROR matching after ingestion (default false)
 -match-retractions Run retraction matching after ingestion (default false)
+-match-citations Run citation matching after ingestion (default false)
 ```
 
 Flow:
@@ -186,7 +214,8 @@ Flow:
 5. If `-only` includes fulgora: open the Fulgora store, ingest files into DuckDB.
 6. If `-match-retractions`: rebuild the `retractions` view.
 7. If `-match-ror`: run ROR matching against nauvis records.
-8. Exit.
+8. If `-match-citations`: run citation matching against nauvis records.
+9. Exit.
 
 ## The database
 
@@ -239,7 +268,7 @@ accumulating duplicates.
 ## Running Vulcanus
 
 ```bash
-go run . [-only all|nauvis|fulgora|match] [-nauvis-dir path] [-fulgora-dir path] [-duckdb vulcanus.duckdb] [-parquet] [-match-retractions] [-match-ror]
+go run . [-only all|nauvis|fulgora|match] [-nauvis-dir path] [-fulgora-dir path] [-duckdb vulcanus.duckdb] [-parquet] [-match-retractions] [-match-ror] [-match-citations]
 ```
 
 | flag | default | meaning |
@@ -253,6 +282,7 @@ go run . [-only all|nauvis|fulgora|match] [-nauvis-dir path] [-fulgora-dir path]
 | `-parquet` | `false` | Read Parquet files instead of JSON |
 | `-match-retractions` | `false` | Run retraction matching after ingestion |
 | `-match-ror` | `false` | Run ROR matching after ingestion |
+| `-match-citations` | `false` | Run citation matching after ingestion |
 
 ### Example
 

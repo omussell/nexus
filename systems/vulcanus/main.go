@@ -1,8 +1,9 @@
 // Command vulcanus ingests the NDJSON files the nauvis and fulgora systems
 // wrote out into a DuckDB database, into separate tables (Nauvis into a single
 // `nauvis` table, each Fulgora source into its own table). After ingestion it
-// can optionally run ROR matching against the nauvis records or retraction
-// matching between nauvis and retractionwatch records.
+// can optionally run ROR matching against the nauvis records, retraction
+// matching between nauvis and retractionwatch records, or citation matching
+// of nauvis reference lists against the nauvis corpus.
 package main
 
 import (
@@ -21,10 +22,10 @@ import (
 
 func main() {
 	only := flag.String("only", "all", "which provider to ingest: nauvis, fulgora, or all (use 'match' to only run matching)")
-		nauvisDB :=
+	nauvisDB :=
 		flag.String("nauvis-db", "nauvis.db", "path to the nauvis SQLite database")
 	nauvisPath := flag.String("nauvis-dir", "", "path to the nauvis system directory (data root)")
-		fulgoraDB :=
+	fulgoraDB :=
 		flag.String("fulgora-db", "fulgora.db", "path to the fulgora SQLite database")
 	fulgoraPath :=
 		flag.String("fulgora-dir", "", "path to the fulgora data root (output dir)")
@@ -32,6 +33,7 @@ func main() {
 		flag.String("duckdb", "vulcanus.duckdb", "path to the DuckDB database to write")
 	matchROR := flag.Bool("match-ror", false, "run ROR matching against nauvis records after ingestion")
 	matchRetractions := flag.Bool("match-retractions", false, "run retraction matching against nauvis records after ingestion")
+	matchCitations := flag.Bool("match-citations", false, "run citation matching against nauvis records after ingestion")
 	useParquet := flag.Bool("parquet", false, "read parquet files instead of JSON")
 	flag.Parse()
 
@@ -83,6 +85,14 @@ func main() {
 			log.Fatalf("vulcanus: retraction matching: %v", err)
 		}
 		fmt.Printf("vulcanus: retraction matching complete\n")
+	}
+
+	// Optionally run citation matching if requested.
+	if *matchCitations {
+		if err := ingest.RunCitationMatches(ctx, *outDB); err != nil {
+			log.Fatalf("vulcanus: citation matching: %v", err)
+		}
+		fmt.Printf("vulcanus: citation matching complete\n")
 	}
 }
 

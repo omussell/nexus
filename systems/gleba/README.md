@@ -20,7 +20,9 @@ go build -o gleba .
 ```
 
 Each run replaces the previous snapshot of a statistic. A statistic is stale
-when the vulcanus database has changed since its last run:
+when the vulcanus database has changed since its last run. The `citations`
+statistic counts the citation edges vulcanus's citation matching recorded
+(`-match-citations`), so run that before computing citations:
 
 ```bash
 ./gleba -check -duckdb ../vulcanus/vulcanus.duckdb -db gleba.db

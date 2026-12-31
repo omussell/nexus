@@ -10,10 +10,11 @@ import (
 )
 
 // newFixtureDB creates a DuckDB file at path with the vulcanus schema and a
-// small set of records, mirroring what vulcanus writes. withView controls
-// whether the retractions view is built, withMatches whether the ROR match
-// tables exist.
-func newFixtureDB(t *testing.T, path string, withView, withMatches bool) {
+// small set of records, mirroring what vulcanus writes. The with* flags
+// control which derived tables the fixture builds: withView the retractions
+// view, withMatches the ROR match tables, withCitations the citation_matches
+// table.
+func newFixtureDB(t *testing.T, path string, withView, withMatches, withCitations bool) {
 	t.Helper()
 	conn, err := duckdb.NewConnector(path, nil)
 	if err != nil {
@@ -89,12 +90,31 @@ func newFixtureDB(t *testing.T, path string, withView, withMatches bool) {
 			t.Fatalf("insert affiliation match: %v", err)
 		}
 	}
+
+	if withCitations {
+		if _, err := db.Exec(`
+			CREATE TABLE citation_matches (
+				citing_doi TEXT, cited_doi TEXT, reference TEXT, method TEXT, confidence DOUBLE)
+		`); err != nil {
+			t.Fatalf("create citation_matches: %v", err)
+		}
+		if _, err := db.Exec(
+			`INSERT INTO citation_matches VALUES ('10.1/x', '10.1/a', 'ref one', 'doi', 100)`,
+		); err != nil {
+			t.Fatalf("insert citation: %v", err)
+		}
+		if _, err := db.Exec(
+			`INSERT INTO citation_matches VALUES ('10.1/y', '10.1/a', 'ref two', 'title', 97)`,
+		); err != nil {
+			t.Fatalf("insert citation: %v", err)
+		}
+	}
 }
 
 func openFixture(t *testing.T) *Store {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "vulcanus.duckdb")
-	newFixtureDB(t, path, true, true)
+	newFixtureDB(t, path, true, true, true)
 	st, err := Open(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -105,19 +125,44 @@ func openFixture(t *testing.T) *Store {
 
 func TestCitations(t *testing.T) {
 	st := openFixture(t)
-	cs, err := st.Citations(context.Background())
+	cs, ok, err := st.Citations(context.Background())
 	if err != nil {
 		t.Fatalf("citations: %v", err)
 	}
-	// The record without is-referenced-by-count is skipped.
-	if len(cs) != 2 {
-		t.Fatalf("got %d citations, want 2: %+v", len(cs), cs)
+	if !ok {
+		t.Fatal("citation_matches reported missing")
 	}
-	if cs[0].Doi != "10.1/a" || cs[0].Croid != "croid-a" || cs[0].CitedBy != 5 {
-		t.Errorf("first citation = %+v, want {10.1/a croid-a 5}", cs[0])
+	// Every nauvis record with a DOI appears; cited_by counts the edges
+	// recorded against it (10.1/a has two, the others none).
+	if len(cs) != 3 {
+		t.Fatalf("got %d citations, want 3: %+v", len(cs), cs)
 	}
-	if cs[1].Doi != "10.1/b" || cs[1].Croid != "croid-b" || cs[1].CitedBy != 0 {
-		t.Errorf("second citation = %+v, want {10.1/b croid-b 0}", cs[1])
+	if cs[0].Doi != "10.1/a" || cs[0].Croid != "croid-a" || cs[0].CitedBy != 2 {
+		t.Errorf("first citation = %+v, want {10.1/a croid-a 2}", cs[0])
+	}
+	if cs[1].Doi != "10.1/b" || cs[1].CitedBy != 0 {
+		t.Errorf("second citation = %+v, want {10.1/b 0}", cs[1])
+	}
+	if cs[2].Doi != "10.1/c" || cs[2].CitedBy != 0 {
+		t.Errorf("third citation = %+v, want {10.1/c 0}", cs[2])
+	}
+}
+
+func TestCitationsNoTable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vulcanus.duckdb")
+	newFixtureDB(t, path, false, false, false)
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer st.Close()
+
+	_, ok, err := st.Citations(context.Background())
+	if err != nil {
+		t.Fatalf("citations: %v", err)
+	}
+	if ok {
+		t.Error("citation_matches reported present, want missing")
 	}
 }
 
@@ -168,7 +213,7 @@ func TestRetractionStats(t *testing.T) {
 
 func TestRetractionStatsNoView(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vulcanus.duckdb")
-	newFixtureDB(t, path, false, false)
+	newFixtureDB(t, path, false, false, false)
 	st, err := Open(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -203,7 +248,7 @@ func TestRORMatchStats(t *testing.T) {
 
 func TestRORMatchStatsNoTables(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vulcanus.duckdb")
-	newFixtureDB(t, path, false, false)
+	newFixtureDB(t, path, false, false, false)
 	st, err := Open(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)

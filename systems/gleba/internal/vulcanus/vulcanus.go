@@ -40,33 +40,46 @@ type Citation struct {
 	CitedBy int64
 }
 
-// Citations returns the citation count of every nauvis record that has a DOI
-// and a parseable is-referenced-by-count value.
-func (s *Store) Citations(ctx context.Context) ([]Citation, error) {
+// Citations returns the citation count of every nauvis record: how many
+// citation edges vulcanus's citation matching recorded against it. The
+// second result is false when the citation_matches table has not been built,
+// in which case the statistics are empty.
+func (s *Store) Citations(ctx context.Context) ([]Citation, bool, error) {
+	var tables int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM duckdb_tables() WHERE schema_name = 'main' AND table_name = 'citation_matches'`,
+	).Scan(&tables); err != nil {
+		return nil, false, fmt.Errorf("check citation_matches: %w", err)
+	}
+	if tables == 0 {
+		return nil, false, nil
+	}
+
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT doi, COALESCE(croid, ''), TRY_CAST(json_extract(record, '$.is-referenced-by-count') AS BIGINT)
-		FROM nauvis
-		WHERE doi IS NOT NULL AND doi != ''
-		ORDER BY doi
+		SELECT n.doi, COALESCE(n.croid, ''), COALESCE(m.cited_by, 0)
+		FROM nauvis n
+		LEFT JOIN (
+			SELECT cited_doi, COUNT(*) AS cited_by
+			FROM citation_matches
+			GROUP BY cited_doi
+		) m ON n.doi = m.cited_doi
+		WHERE n.doi IS NOT NULL AND n.doi != ''
+		ORDER BY n.doi
 	`)
 	if err != nil {
-		return nil, fmt.Errorf("query citations: %w", err)
+		return nil, false, fmt.Errorf("query citations: %w", err)
 	}
 	defer rows.Close()
 
 	var out []Citation
 	for rows.Next() {
-		var doi, croid string
-		var cited sql.NullInt64
-		if err := rows.Scan(&doi, &croid, &cited); err != nil {
-			return nil, err
+		var c Citation
+		if err := rows.Scan(&c.Doi, &c.Croid, &c.CitedBy); err != nil {
+			return nil, false, err
 		}
-		if !cited.Valid {
-			continue
-		}
-		out = append(out, Citation{Doi: doi, Croid: croid, CitedBy: cited.Int64})
+		out = append(out, c)
 	}
-	return out, rows.Err()
+	return out, true, rows.Err()
 }
 
 // SourceVolume is one vulcanus source table's record count.

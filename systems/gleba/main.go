@@ -180,9 +180,13 @@ func compute(ctx context.Context, src *vulcanus.Store, st *store.Store, stat, fi
 
 	switch stat {
 	case "citations":
-		cs, err := src.Citations(ctx)
+		cs, ok, err := src.Citations(ctx)
 		if err != nil {
 			return err
+		}
+		if !ok {
+			fmt.Printf("gleba: citations: skipped, vulcanus has no citation_matches table (run vulcanus with -match-citations)\n")
+			return nil
 		}
 		if err := st.ReplaceCitations(ctx, runID, cs); err != nil {
 			return err
