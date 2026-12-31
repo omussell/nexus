@@ -34,10 +34,11 @@ func openNexusStore(t *testing.T, path string) *store.Store {
 }
 
 type relEntry struct {
-	Croid        string `json:"croid"`
-	Relationship string `json:"relationship"`
-	RelatedCroid string `json:"related_croid"`
-	CreatedAt    string `json:"created_at"`
+	Croid        string          `json:"croid"`
+	Relationship string          `json:"relationship"`
+	RelatedCroid string          `json:"related_croid"`
+	CreatedAt    string          `json:"created_at"`
+	Evidence     json.RawMessage `json:"evidence,omitempty"`
 }
 
 func TestHandleCroid_404(t *testing.T) {
@@ -82,7 +83,7 @@ func TestHandleCroid_WithData(t *testing.T) {
 		Source:       croidA,
 		Target:       croidB,
 		Relationship: "cites",
-		Evidence:     "from vulcanus",
+		Evidence:     `{"source":"nauvis","dataset_version":"1.0"}`,
 	})
 	if err != nil {
 		t.Fatalf("insert cites: %v", err)
@@ -97,10 +98,12 @@ func TestHandleCroid_WithData(t *testing.T) {
 		t.Fatalf("insert cited-by: %v", err)
 	}
 
+	// Malformed evidence must not break the endpoint; it is omitted.
 	_, _, err = st.Insert(ctx, store.Relationship{
 		Source:       croidA,
 		Target:       croidC,
 		Relationship: "supplements",
+		Evidence:     "not json",
 	})
 	if err != nil {
 		t.Fatalf("insert supplements: %v", err)
@@ -135,9 +138,11 @@ func TestHandleCroid_WithData(t *testing.T) {
 	}
 
 	// Verify the two outgoing and one incoming relationships are present.
-	rels := make(map[string]string) // relationship -> other croid
+	rels := make(map[string]string)     // relationship -> other croid
+	evidence := make(map[string]string) // relationship -> evidence JSON ("" if absent)
 	for _, e := range entries {
 		rels[e.Relationship] = e.RelatedCroid
+		evidence[e.Relationship] = string(e.Evidence)
 	}
 	if rels["cites"] != croidB {
 		t.Fatalf("expected cites -> %q, got %q", croidB, rels["cites"])
@@ -147,6 +152,17 @@ func TestHandleCroid_WithData(t *testing.T) {
 	}
 	if rels["cited-by"] != croidB {
 		t.Fatalf("expected cited-by from %q, got %q", croidB, rels["cited-by"])
+	}
+
+	// Valid evidence is exposed; malformed and absent evidence are omitted.
+	if evidence["cites"] != `{"source":"nauvis","dataset_version":"1.0"}` {
+		t.Fatalf("cites evidence = %q, want the source JSON", evidence["cites"])
+	}
+	if evidence["supplements"] != "" {
+		t.Fatalf("supplements evidence = %q, want omitted (malformed)", evidence["supplements"])
+	}
+	if evidence["cited-by"] != "" {
+		t.Fatalf("cited-by evidence = %q, want omitted (absent)", evidence["cited-by"])
 	}
 }
 

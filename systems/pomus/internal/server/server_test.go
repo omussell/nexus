@@ -167,6 +167,32 @@ func TestCroidPageWired(t *testing.T) {
 	}
 }
 
+func TestRelationshipsProvenance(t *testing.T) {
+	// One edge carries provenance evidence; the other carries none.
+	nexusWithProv := `[{"croid":"` + testCroid + `","relationship":"is-funded-by","related_croid":"ROR1","created_at":"2024-01-02T03:04:05Z","evidence":{"source":"ror","dataset_version":"2.17","dataset_croid":"` + datasetCroid + `"}},` +
+		`{"croid":"` + testCroid + `","relationship":"ror_affiliation","related_croid":"ROR2","created_at":"2024-01-02T03:04:05Z"}]`
+	cfg := Config{
+		AquiloURL: aquiloStub(t, http.StatusOK, aquiloBody, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusNotFound, `{"error":"entity not found"}`),
+		GlebaURL:  stubUpstream(t, "/stats/", http.StatusOK, glebaBody),
+		NexusURL:  stubUpstream(t, "/croid/", http.StatusOK, nexusWithProv),
+	}
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/croid/"+testCroid)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	for _, want := range []string{
+		"Derived from",
+		`href="/croid/` + datasetCroid + `"`,
+		"ror 2.17",
+		"<td>—</td>",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+}
+
 func TestDatasetPage(t *testing.T) {
 	cfg := Config{
 		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusOK, datasetBody, http.StatusNotFound, `{"error":"entity not found"}`),

@@ -129,6 +129,14 @@ func migrateRor(ctx context.Context, tx *sql.Tx) error {
 	if err := addColumn(ctx, tx, "ror", "names JSON"); err != nil {
 		return err
 	}
+	// Dataset provenance columns: stampProvenance fills these on ingest; they
+	// exist here so tables from before provenance stamping still work.
+	if err := addColumn(ctx, tx, "ror", "dataset_version TEXT"); err != nil {
+		return err
+	}
+	if err := addColumn(ctx, tx, "ror", "dataset_croid TEXT"); err != nil {
+		return err
+	}
 
 	// Back-fill from existing record column.
 	if _, err := tx.ExecContext(ctx, `
@@ -153,6 +161,14 @@ func migrateRetractionWatch(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	if err := addColumn(ctx, tx, "retractionwatch", "retraction_doi TEXT"); err != nil {
+		return err
+	}
+	// Dataset provenance columns: stampProvenance fills these on ingest; they
+	// exist here so tables from before provenance stamping still work.
+	if err := addColumn(ctx, tx, "retractionwatch", "dataset_version TEXT"); err != nil {
+		return err
+	}
+	if err := addColumn(ctx, tx, "retractionwatch", "dataset_croid TEXT"); err != nil {
 		return err
 	}
 

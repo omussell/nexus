@@ -122,6 +122,16 @@ func (s *Store) Insert(ctx context.Context, r Relationship) (int64, bool, error)
 		TargetCroidID:      targetID,
 		RelationshipTypeID: relTypeID,
 	}); err == nil && id != 0 {
+		// Refresh provenance on re-runs so a newer dataset version replaces the
+		// first write instead of being ignored.
+		if r.Evidence != "" {
+			if err := tq.UpsertEvidence(ctx, db.UpsertEvidenceParams{
+				RelationshipID: id,
+				Evidence:       sql.NullString{String: r.Evidence, Valid: true},
+			}); err != nil {
+				return 0, false, fmt.Errorf("upsert evidence: %w", err)
+			}
+		}
 		if err := tx.Commit(); err != nil {
 			return 0, false, err
 		}
@@ -146,11 +156,11 @@ func (s *Store) Insert(ctx context.Context, r Relationship) (int64, bool, error)
 
 	// Insert evidence if provided.
 	if r.Evidence != "" {
-		if err := tq.InsertEvidence(ctx, db.InsertEvidenceParams{
+		if err := tq.UpsertEvidence(ctx, db.UpsertEvidenceParams{
 			RelationshipID: relID,
 			Evidence:       sql.NullString{String: r.Evidence, Valid: true},
 		}); err != nil {
-			return 0, false, fmt.Errorf("insert evidence: %w", err)
+			return 0, false, fmt.Errorf("upsert evidence: %w", err)
 		}
 	}
 

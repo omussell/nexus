@@ -2,12 +2,14 @@
 // from Fulgora's SQLite registry, then generates relationship records for
 // Nexus: nauvis items linked to the entity CROIDs (ROR organizations for
 // funding and affiliations, retraction notices for retractions) they relate
-// to.
+// to. Each relationship records as evidence which fulgora dataset the match
+// was derived from, when Vulcanus stamped that provenance onto its tables.
 package fetcher
 
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 
@@ -17,11 +19,40 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// NauvisItemMatches tracks which relationship kinds apply to a single nauvis item.
+// provenance identifies the fulgora dataset a match was derived from: the
+// source name, the dataset's version label, and the CROID fulgora minted for
+// that version. Version and CROID are empty when Vulcanus's tables predate
+// provenance stamping.
+type provenance struct {
+	source  string
+	version string
+	croid   string
+}
+
+// evidence renders p as the JSON stored in relationship_evidence, or "" when
+// no provenance is known.
+func (p provenance) evidence() string {
+	if p.version == "" && p.croid == "" {
+		return ""
+	}
+	b, err := json.Marshal(struct {
+		Source         string `json:"source"`
+		DatasetVersion string `json:"dataset_version,omitempty"`
+		DatasetCroid   string `json:"dataset_croid,omitempty"`
+	}{Source: p.source, DatasetVersion: p.version, DatasetCroid: p.croid})
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// NauvisItemMatches tracks which relationship kinds apply to a single nauvis
+// item, each keyed by the target entity CROID together with the provenance of
+// the match that produced it.
 type NauvisItemMatches struct {
-	funderCroids     map[string]bool // CROIDs of the ROR organizations funding the item
-	affilCroids      map[string]bool // CROIDs of the ROR organizations the item is affiliated with
-	retractionCroids map[string]bool // CROIDs of the retraction notices retracting the item
+	funderCroids     map[string]provenance // ROR organizations funding the item
+	affilCroids      map[string]provenance // ROR organizations the item is affiliated with
+	retractionCroids map[string]provenance // retraction notices retracting the item
 }
 
 // Run reads matching data from the DuckDB at vulcanusDBPath and the Fulgora
@@ -37,6 +68,11 @@ type NauvisItemMatches struct {
 //   - "ror_affiliation" — nauvis item → ROR organization entity (affiliation matching)
 //   - "is-retracted-by" — nauvis item → retraction notice entity
 //   - "retracts"        — retraction notice entity → nauvis item
+//
+// Each relationship records, as evidence, which fulgora dataset the match was
+// derived from (source, version, and the dataset CROID), when Vulcanus stamped
+// that provenance onto its tables. Relationships whose source table predates
+// provenance stamping get no evidence.
 //
 // lg may be nil to use the default logger.
 func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *store.Store, lg *slog.Logger) error {
@@ -118,15 +154,15 @@ func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *
 			continue
 		}
 
-		for orgCroid := range m.funderCroids {
-			ins, skip, err := insertIfNew(ctx, nexusStore, croid, orgCroid, "is-funded-by")
+		for orgCroid, prov := range m.funderCroids {
+			ins, skip, err := insertIfNew(ctx, nexusStore, croid, orgCroid, "is-funded-by", prov.evidence())
 			if err != nil {
 				return fmt.Errorf("insert is-funded-by %s: %w", croid, err)
 			}
 			totalInserted += ins
 			totalSkipped += skip
 
-			ins, skip, err = insertIfNew(ctx, nexusStore, orgCroid, croid, "funds")
+			ins, skip, err = insertIfNew(ctx, nexusStore, orgCroid, croid, "funds", prov.evidence())
 			if err != nil {
 				return fmt.Errorf("insert funds %s: %w", croid, err)
 			}
@@ -134,8 +170,8 @@ func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *
 			totalSkipped += skip
 		}
 
-		for orgCroid := range m.affilCroids {
-			ins, skip, err := insertIfNew(ctx, nexusStore, croid, orgCroid, "ror_affiliation")
+		for orgCroid, prov := range m.affilCroids {
+			ins, skip, err := insertIfNew(ctx, nexusStore, croid, orgCroid, "ror_affiliation", prov.evidence())
 			if err != nil {
 				return fmt.Errorf("insert ror_affiliation %s: %w", croid, err)
 			}
@@ -143,15 +179,15 @@ func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *
 			totalSkipped += skip
 		}
 
-		for noticeCroid := range m.retractionCroids {
-			ins, skip, err := insertIfNew(ctx, nexusStore, croid, noticeCroid, "is-retracted-by")
+		for noticeCroid, prov := range m.retractionCroids {
+			ins, skip, err := insertIfNew(ctx, nexusStore, croid, noticeCroid, "is-retracted-by", prov.evidence())
 			if err != nil {
 				return fmt.Errorf("insert is-retracted-by %s: %w", croid, err)
 			}
 			totalInserted += ins
 			totalSkipped += skip
 
-			ins, skip, err = insertIfNew(ctx, nexusStore, noticeCroid, croid, "retracts")
+			ins, skip, err = insertIfNew(ctx, nexusStore, noticeCroid, croid, "retracts", prov.evidence())
 			if err != nil {
 				return fmt.Errorf("insert retracts %s: %w", croid, err)
 			}
@@ -212,10 +248,16 @@ func queryEntityCroids(ctx context.Context, db *sql.DB, source string) (map[stri
 }
 
 // collectRorFunderMatches finds all (nauvis item DOI, ROR organization CROID)
-// pairs that have a funder match and records them in out. It returns the
-// number of matches whose ROR ID has no entity CROID; those are skipped.
+// pairs that have a funder match and records them in out, together with the
+// ROR dataset provenance vulcanus stamped on the match. It returns the number
+// of matches whose ROR ID has no entity CROID; those are skipped.
 func collectRorFunderMatches(ctx context.Context, db *sql.DB, nauvisCroids map[string]string, rorEntityCroids map[string]string, out map[string]*NauvisItemMatches) (int, error) {
-	rows, err := db.QueryContext(ctx, `SELECT DISTINCT nauvis_item_doi, ror_id FROM ror_funder_matches`)
+	prov := hasProvenanceColumns(ctx, db, "ror_funder_matches")
+	q := `SELECT DISTINCT nauvis_item_doi, ror_id FROM ror_funder_matches`
+	if prov {
+		q = `SELECT DISTINCT nauvis_item_doi, ror_id, COALESCE(dataset_version, ''), COALESCE(dataset_croid, '') FROM ror_funder_matches`
+	}
+	rows, err := db.QueryContext(ctx, q)
 	if err != nil {
 		return 0, fmt.Errorf("query ror_funder_matches: %w", err)
 	}
@@ -223,8 +265,12 @@ func collectRorFunderMatches(ctx context.Context, db *sql.DB, nauvisCroids map[s
 
 	unresolved := 0
 	for rows.Next() {
-		var doi, rorID string
-		if err := rows.Scan(&doi, &rorID); err != nil {
+		var doi, rorID, version, croid string
+		scan := []any{&doi, &rorID}
+		if prov {
+			scan = append(scan, &version, &croid)
+		}
+		if err := rows.Scan(scan...); err != nil {
 			return 0, fmt.Errorf("scan ror funder row: %w", err)
 		}
 		normalizedDoi := pid.Normalize(doi)
@@ -242,18 +288,24 @@ func collectRorFunderMatches(ctx context.Context, db *sql.DB, nauvisCroids map[s
 			out[normalizedDoi] = m
 		}
 		if m.funderCroids == nil {
-			m.funderCroids = make(map[string]bool)
+			m.funderCroids = make(map[string]provenance)
 		}
-		m.funderCroids[orgCroid] = true
+		m.funderCroids[orgCroid] = provenance{source: "ror", version: version, croid: croid}
 	}
 	return unresolved, rows.Err()
 }
 
 // collectRorAffilMatches finds all (nauvis item DOI, ROR organization CROID)
-// pairs that have an affiliation match and records them in out. It returns
-// the number of matches whose ROR ID has no entity CROID; those are skipped.
+// pairs that have an affiliation match and records them in out, together with
+// the ROR dataset provenance vulcanus stamped on the match. It returns the
+// number of matches whose ROR ID has no entity CROID; those are skipped.
 func collectRorAffilMatches(ctx context.Context, db *sql.DB, nauvisCroids map[string]string, rorEntityCroids map[string]string, out map[string]*NauvisItemMatches) (int, error) {
-	rows, err := db.QueryContext(ctx, `SELECT DISTINCT nauvis_item_doi, ror_id FROM ror_affiliation_matches`)
+	prov := hasProvenanceColumns(ctx, db, "ror_affiliation_matches")
+	q := `SELECT DISTINCT nauvis_item_doi, ror_id FROM ror_affiliation_matches`
+	if prov {
+		q = `SELECT DISTINCT nauvis_item_doi, ror_id, COALESCE(dataset_version, ''), COALESCE(dataset_croid, '') FROM ror_affiliation_matches`
+	}
+	rows, err := db.QueryContext(ctx, q)
 	if err != nil {
 		return 0, fmt.Errorf("query ror_affiliation_matches: %w", err)
 	}
@@ -261,8 +313,12 @@ func collectRorAffilMatches(ctx context.Context, db *sql.DB, nauvisCroids map[st
 
 	unresolved := 0
 	for rows.Next() {
-		var doi, rorID string
-		if err := rows.Scan(&doi, &rorID); err != nil {
+		var doi, rorID, version, croid string
+		scan := []any{&doi, &rorID}
+		if prov {
+			scan = append(scan, &version, &croid)
+		}
+		if err := rows.Scan(scan...); err != nil {
 			return 0, fmt.Errorf("scan ror affil row: %w", err)
 		}
 		normalizedDoi := pid.Normalize(doi)
@@ -280,19 +336,25 @@ func collectRorAffilMatches(ctx context.Context, db *sql.DB, nauvisCroids map[st
 			out[normalizedDoi] = m
 		}
 		if m.affilCroids == nil {
-			m.affilCroids = make(map[string]bool)
+			m.affilCroids = make(map[string]provenance)
 		}
-		m.affilCroids[orgCroid] = true
+		m.affilCroids[orgCroid] = provenance{source: "ror", version: version, croid: croid}
 	}
 	return unresolved, rows.Err()
 }
 
 // collectRetractionMatches finds all (nauvis item DOI, retraction notice
-// CROID) pairs and records them in out. It returns the number of matches
-// whose retraction DOI has no entity CROID (including records without one);
-// those are skipped.
+// CROID) pairs and records them in out, together with the retractionwatch
+// dataset provenance vulcanus stamped on the table. It returns the number of
+// matches whose retraction DOI has no entity CROID (including records without
+// one); those are skipped.
 func collectRetractionMatches(ctx context.Context, db *sql.DB, nauvisCroids map[string]string, retrEntityCroids map[string]string, out map[string]*NauvisItemMatches) (int, error) {
-	rows, err := db.QueryContext(ctx, `SELECT DISTINCT original_paper_doi, COALESCE(retraction_doi, '') FROM retractionwatch`)
+	prov := hasProvenanceColumns(ctx, db, "retractionwatch")
+	q := `SELECT DISTINCT original_paper_doi, COALESCE(retraction_doi, '') FROM retractionwatch`
+	if prov {
+		q = `SELECT DISTINCT original_paper_doi, COALESCE(retraction_doi, ''), COALESCE(dataset_version, ''), COALESCE(dataset_croid, '') FROM retractionwatch`
+	}
+	rows, err := db.QueryContext(ctx, q)
 	if err != nil {
 		return 0, fmt.Errorf("query retractionwatch: %w", err)
 	}
@@ -300,8 +362,12 @@ func collectRetractionMatches(ctx context.Context, db *sql.DB, nauvisCroids map[
 
 	unresolved := 0
 	for rows.Next() {
-		var doi, noticeDoi string
-		if err := rows.Scan(&doi, &noticeDoi); err != nil {
+		var doi, noticeDoi, version, croid string
+		scan := []any{&doi, &noticeDoi}
+		if prov {
+			scan = append(scan, &version, &croid)
+		}
+		if err := rows.Scan(scan...); err != nil {
 			return 0, fmt.Errorf("scan retraction row: %w", err)
 		}
 		normalizedDoi := pid.Normalize(doi)
@@ -319,20 +385,35 @@ func collectRetractionMatches(ctx context.Context, db *sql.DB, nauvisCroids map[
 			out[normalizedDoi] = m
 		}
 		if m.retractionCroids == nil {
-			m.retractionCroids = make(map[string]bool)
+			m.retractionCroids = make(map[string]provenance)
 		}
-		m.retractionCroids[noticeCroid] = true
+		m.retractionCroids[noticeCroid] = provenance{source: "retractionwatch", version: version, croid: croid}
 	}
 	return unresolved, rows.Err()
 }
 
+// hasProvenanceColumns reports whether table carries the dataset_version and
+// dataset_croid columns vulcanus stamps during ingest. Tables from before
+// provenance stamping lack them; relationships built from those simply get no
+// evidence.
+func hasProvenanceColumns(ctx context.Context, db *sql.DB, table string) bool {
+	var cols int
+	err := db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM duckdb_columns()
+		 WHERE table_name = ? AND column_name IN ('dataset_version', 'dataset_croid') AND schema_name = 'main'`,
+		table).Scan(&cols)
+	return err == nil && cols == 2
+}
+
 // insertIfNew delegates to store.Insert which handles dedup internally
-// using the composite unique constraint. Returns (inserted, skipped, error).
-func insertIfNew(ctx context.Context, s *store.Store, source, target, rel string) (int, int, error) {
+// using the composite unique constraint, refreshing evidence when the
+// relationship already exists. Returns (inserted, skipped, error).
+func insertIfNew(ctx context.Context, s *store.Store, source, target, rel, evidence string) (int, int, error) {
 	_, inserted, err := s.Insert(ctx, store.Relationship{
 		Source:       source,
 		Target:       target,
 		Relationship: rel,
+		Evidence:     evidence,
 	})
 	if err != nil {
 		return 0, 0, err

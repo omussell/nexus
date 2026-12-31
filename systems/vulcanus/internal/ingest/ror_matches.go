@@ -30,6 +30,10 @@ func RunRORMatches(ctx context.Context, dbPath string) error {
 		return nil
 	}
 
+	// Provenance of the ROR dataset the matches derive from, stamped onto the
+	// ror table by ingest. Empty when the table predates provenance stamping.
+	provVersion, provCroid := tableProvenance(ctx, readDB, "ror")
+
 	// Query all nauvis records with DOI and ROR funder/affiliation names.
 	records, err := queryNauvisRecords(ctx, readDB)
 	if err != nil {
@@ -181,8 +185,8 @@ func RunRORMatches(ctx context.Context, dbPath string) error {
 		return err
 	}
 
-	rorInsertFunder := `INSERT INTO ror_funder_matches (nauvis_item_doi, name, ror_id, ror_name, confidence) VALUES (?, ?, ?, ?, ?)`
-	insertAffil := `INSERT INTO ror_affiliation_matches (nauvis_item_doi, name, ror_id, ror_name, confidence) VALUES (?, ?, ?, ?, ?)`
+	rorInsertFunder := `INSERT INTO ror_funder_matches (nauvis_item_doi, name, ror_id, ror_name, confidence, dataset_version, dataset_croid) VALUES (?, ?, ?, ?, ?, ?, ?)`
+	insertAffil := `INSERT INTO ror_affiliation_matches (nauvis_item_doi, name, ror_id, ror_name, confidence, dataset_version, dataset_croid) VALUES (?, ?, ?, ?, ?, ?, ?)`
 	rorFunderStmt, err := tx.PrepareContext(ctx, rorInsertFunder)
 	if err != nil {
 		return fmt.Errorf("prepare ROR funder insert: %w", err)
@@ -201,7 +205,7 @@ func RunRORMatches(ctx context.Context, dbPath string) error {
 		}
 		for _, name := range rec.FunderNames {
 			for _, m := range rorFunderMatches[name] {
-				if _, err := rorFunderStmt.ExecContext(ctx, rec.DOI, name, m["id"], m["name"], m["confidence"]); err != nil {
+				if _, err := rorFunderStmt.ExecContext(ctx, rec.DOI, name, m["id"], m["name"], m["confidence"], provVersion, provCroid); err != nil {
 					return fmt.Errorf("insert ROR funder match: %w", err)
 				}
 				rorFunderCount++
@@ -209,7 +213,7 @@ func RunRORMatches(ctx context.Context, dbPath string) error {
 		}
 		for _, name := range rec.AffiliationNames {
 			for _, m := range affilMatches[name] {
-				if _, err := affilStmt.ExecContext(ctx, rec.DOI, name, m["id"], m["name"], m["confidence"]); err != nil {
+				if _, err := affilStmt.ExecContext(ctx, rec.DOI, name, m["id"], m["name"], m["confidence"], provVersion, provCroid); err != nil {
 					return fmt.Errorf("insert affiliation match: %w", err)
 				}
 				affilCount++
@@ -312,11 +316,34 @@ func resetRorMatchesTable(ctx context.Context, tx *sql.Tx, name string) error {
 		name         TEXT,
 		ror_id       TEXT,
 		ror_name     TEXT,
-		confidence   DOUBLE
+		confidence   DOUBLE,
+		dataset_version TEXT,
+		dataset_croid   TEXT
 	)`); err != nil {
 		return fmt.Errorf("create %s: %w", name, err)
 	}
 	return nil
+}
+
+// tableProvenance returns the constant dataset_version and dataset_croid
+// stamped onto table by ingest. It returns empty strings when the table
+// predates provenance stamping (the columns are missing) or was never
+// stamped, so callers can treat provenance as best-effort.
+func tableProvenance(ctx context.Context, db *sql.DB, table string) (version, croid string) {
+	var cols int
+	err := db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM duckdb_columns()
+		 WHERE table_name = ? AND column_name IN ('dataset_version', 'dataset_croid') AND schema_name = 'main'`,
+		table).Scan(&cols)
+	if err != nil || cols < 2 {
+		return "", ""
+	}
+	// Every row of a table comes from one ingest run, so the stamped values
+	// are constant; MAX collapses them to a single row.
+	_ = db.QueryRowContext(ctx,
+		`SELECT COALESCE(MAX(dataset_version), ''), COALESCE(MAX(dataset_croid), '') FROM `+quoted(table)).
+		Scan(&version, &croid)
+	return version, croid
 }
 
 // hasTable reports whether the given table exists in the main schema of the

@@ -341,7 +341,9 @@ func ensureRorTable(ctx context.Context, tx *sql.Tx) error {
 			ror_id TEXT,
 			country TEXT,
 			status TEXT,
-			names JSON
+			names JSON,
+			dataset_version TEXT,
+			dataset_croid TEXT
 		)
 	`); err != nil {
 		return fmt.Errorf("create ror table: %w", err)
@@ -355,10 +357,24 @@ func ensureRetractionWatchTable(ctx context.Context, tx *sql.Tx) error {
 		CREATE TABLE IF NOT EXISTS retractionwatch (
 			record JSON,
 			original_paper_doi TEXT,
-			retraction_doi TEXT
+			retraction_doi TEXT,
+			dataset_version TEXT,
+			dataset_croid TEXT
 		)
 	`); err != nil {
 		return fmt.Errorf("create retractionwatch table: %w", err)
+	}
+	return nil
+}
+
+// stampProvenance records which fulgora dataset version a table's rows were
+// ingested from. Every row loaded in a single ingest run comes from one
+// dataset, so the version and CROID are constant across the table. Both values
+// may be empty (a dataset collected before CROID minting existed).
+func stampProvenance(ctx context.Context, tx *sql.Tx, table, version, croid string) error {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE `+quoted(table)+` SET dataset_version = ?, dataset_croid = ?`, version, croid); err != nil {
+		return fmt.Errorf("stamp provenance on %s: %w", table, err)
 	}
 	return nil
 }
@@ -613,6 +629,10 @@ func runFulgora(ctx context.Context, store *fulgora.Store, outDir, outDB string,
 				total += n
 			}
 
+			if err := stampProvenance(ctx, tx, "ror", src.Version(), src.Croid()); err != nil {
+				return 0, err
+			}
+
 		case "retractionwatch":
 			if err := resetRetractionWatchTable(ctx, tx); err != nil {
 				return 0, fmt.Errorf("reset retractionwatch table: %w", err)
@@ -641,6 +661,10 @@ func runFulgora(ctx context.Context, store *fulgora.Store, outDir, outDB string,
 					return 0, fmt.Errorf("ingest retractionwatch: %w", err)
 				}
 				total += n
+			}
+
+			if err := stampProvenance(ctx, tx, "retractionwatch", src.Version(), src.Croid()); err != nil {
+				return 0, err
 			}
 
 		default:

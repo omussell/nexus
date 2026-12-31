@@ -71,12 +71,22 @@ type Entity struct {
 	Status   string
 }
 
+// Evidence is the provenance nexus recorded for a relationship: the fulgora
+// dataset the match was derived from. Nil when nexus holds no provenance.
+type Evidence struct {
+	Source         string
+	DatasetVersion string
+	DatasetCroid   string
+}
+
 // Relationship is one nexus edge involving the queried CROID: the
-// relationship type, the other CROID, and when it was recorded.
+// relationship type, the other CROID, when it was recorded, and the dataset
+// it was derived from (when nexus recorded provenance).
 type Relationship struct {
 	Relationship string
 	RelatedCroid string
 	CreatedAt    string
+	Evidence     *Evidence
 }
 
 // Article fetches the article record from aquilo.
@@ -159,17 +169,30 @@ func (u *Upstreams) Relationships(ctx context.Context, croid string) ([]Relation
 		Relationship string `json:"relationship"`
 		RelatedCroid string `json:"related_croid"`
 		CreatedAt    string `json:"created_at"`
+		Evidence     *struct {
+			Source         string `json:"source"`
+			DatasetVersion string `json:"dataset_version"`
+			DatasetCroid   string `json:"dataset_croid"`
+		} `json:"evidence"`
 	}
 	if err := u.getJSON(ctx, u.nexus+"/croid/"+url.PathEscape(croid), &resp); err != nil {
 		return nil, err
 	}
 	out := make([]Relationship, 0, len(resp))
 	for _, r := range resp {
-		out = append(out, Relationship{
+		rel := Relationship{
 			Relationship: r.Relationship,
 			RelatedCroid: r.RelatedCroid,
 			CreatedAt:    r.CreatedAt,
-		})
+		}
+		if r.Evidence != nil {
+			rel.Evidence = &Evidence{
+				Source:         r.Evidence.Source,
+				DatasetVersion: r.Evidence.DatasetVersion,
+				DatasetCroid:   r.Evidence.DatasetCroid,
+			}
+		}
+		out = append(out, rel)
 	}
 	return out, nil
 }

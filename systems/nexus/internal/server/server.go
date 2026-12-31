@@ -48,10 +48,11 @@ func (s *Server) Handler() http.Handler {
 // -- request / response types ------------------------------------------------
 
 type relEntry struct {
-	Croid        string `json:"croid"`
-	Relationship string `json:"relationship"`
-	RelatedCroid string `json:"related_croid"`
-	CreatedAt    string `json:"created_at"`
+	Croid        string          `json:"croid"`
+	Relationship string          `json:"relationship"`
+	RelatedCroid string          `json:"related_croid"`
+	CreatedAt    string          `json:"created_at"`
+	Evidence     json.RawMessage `json:"evidence,omitempty"`
 }
 
 type errorBody struct {
@@ -129,6 +130,7 @@ func toFlatEntries(croid string, outgoing, incoming []store.Relationship) []relE
 			Relationship: r.Relationship,
 			RelatedCroid: r.Target,
 			CreatedAt:    r.CreatedAt.Format(time.RFC3339),
+			Evidence:     evidenceRaw(r.Evidence),
 		})
 	}
 	for _, r := range incoming {
@@ -142,9 +144,19 @@ func toFlatEntries(croid string, outgoing, incoming []store.Relationship) []relE
 			Relationship: r.Relationship,
 			RelatedCroid: r.Source,
 			CreatedAt:    r.CreatedAt.Format(time.RFC3339),
+			Evidence:     evidenceRaw(r.Evidence),
 		})
 	}
 	return entries
+}
+
+// evidenceRaw returns s as a JSON object for the response, or nil when s is
+// empty or not valid JSON (so one malformed row cannot break the endpoint).
+func evidenceRaw(s string) json.RawMessage {
+	if s == "" || !json.Valid([]byte(s)) {
+		return nil
+	}
+	return json.RawMessage(s)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

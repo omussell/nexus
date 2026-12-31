@@ -23,8 +23,11 @@ SELECT id FROM relationships
 WHERE source_croid_id = ? AND target_croid_id = ? AND relationship_type_id = ?
 LIMIT 1;
 
--- name: InsertEvidence :exec
-INSERT OR IGNORE INTO relationship_evidence (relationship_id, evidence) VALUES (?, ?);
+-- name: UpsertEvidence :exec
+-- Insert or replace a relationship's evidence. Re-running the fetcher after a
+-- newer dataset version must refresh provenance, not keep the first write.
+INSERT INTO relationship_evidence (relationship_id, evidence) VALUES (?, ?)
+ON CONFLICT (relationship_id) DO UPDATE SET evidence = excluded.evidence;
 
 -- name: ListBySourceCroidID :many
 SELECT r.id, r.source_croid_id, r.target_croid_id, r.relationship_type_id, r.created_at,
