@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -117,6 +118,126 @@ func (u *Upstreams) Stats(ctx context.Context, croid string) (*Stats, error) {
 		return nil, err
 	}
 	return &Stats{CitedBy: resp.CitedBy}, nil
+}
+
+// MemberHit is one member matching a participation search.
+type MemberHit struct {
+	ID      int64
+	Name    string
+	Records int64
+}
+
+// MemberTypeCount is the record count of one work type in one period.
+type MemberTypeCount struct {
+	Type    string
+	Records int64
+}
+
+// MemberYearCount is the record count of one issued year.
+type MemberYearCount struct {
+	Year    int
+	Records int64
+}
+
+// MemberCoverageScore is the score of one key metadata element: how many
+// records of the selection carry it, over how many in total.
+type MemberCoverageScore struct {
+	Element string
+	Present int64
+	Total   int64
+}
+
+// MemberReport is one member's participation report as gleba serves it:
+// identity, record counts per period, work types per period, issued years,
+// and coverage per period and work type.
+type MemberReport struct {
+	ID       int64
+	Name     string
+	Location string
+	Prefixes []string
+	Counts   map[string]int64
+	Types    map[string][]MemberTypeCount
+	Years    []MemberYearCount
+	Coverage map[string]map[string][]MemberCoverageScore
+}
+
+// SearchMembers fetches the participation member search from gleba: q
+// matches member ids, names and DOI prefixes; an empty q returns the
+// members with the most records.
+func (u *Upstreams) SearchMembers(ctx context.Context, q string, limit int) ([]MemberHit, error) {
+	target := u.gleba + "/members?" + url.Values{
+		"q":     {q},
+		"limit": {strconv.Itoa(limit)},
+	}.Encode()
+	var resp struct {
+		Members []struct {
+			ID      int64  `json:"id"`
+			Name    string `json:"name"`
+			Records int64  `json:"records"`
+		} `json:"members"`
+	}
+	if err := u.getJSON(ctx, target, &resp); err != nil {
+		return nil, err
+	}
+	out := make([]MemberHit, 0, len(resp.Members))
+	for _, m := range resp.Members {
+		out = append(out, MemberHit{ID: m.ID, Name: m.Name, Records: m.Records})
+	}
+	return out, nil
+}
+
+// MemberReport fetches one member's participation report from gleba.
+func (u *Upstreams) MemberReport(ctx context.Context, id int64) (*MemberReport, error) {
+	var resp struct {
+		ID       int64            `json:"id"`
+		Name     string           `json:"name"`
+		Location string           `json:"location"`
+		Prefixes []string         `json:"prefixes"`
+		Counts   map[string]int64 `json:"counts"`
+		Types    map[string][]struct {
+			Type    string `json:"type"`
+			Records int64  `json:"records"`
+		} `json:"types"`
+		Years []struct {
+			Year    int   `json:"year"`
+			Records int64 `json:"records"`
+		} `json:"years"`
+		Coverage map[string]map[string][]struct {
+			Element string `json:"element"`
+			Present int64  `json:"present"`
+			Total   int64  `json:"total"`
+		} `json:"coverage"`
+	}
+	if err := u.getJSON(ctx, u.gleba+"/members/"+strconv.FormatInt(id, 10), &resp); err != nil {
+		return nil, err
+	}
+	rep := &MemberReport{
+		ID:       resp.ID,
+		Name:     resp.Name,
+		Location: resp.Location,
+		Prefixes: resp.Prefixes,
+		Counts:   resp.Counts,
+		Types:    map[string][]MemberTypeCount{},
+		Coverage: map[string]map[string][]MemberCoverageScore{},
+	}
+	for period, ts := range resp.Types {
+		for _, t := range ts {
+			rep.Types[period] = append(rep.Types[period], MemberTypeCount{Type: t.Type, Records: t.Records})
+		}
+	}
+	for _, y := range resp.Years {
+		rep.Years = append(rep.Years, MemberYearCount{Year: y.Year, Records: y.Records})
+	}
+	for period, byType := range resp.Coverage {
+		inner := map[string][]MemberCoverageScore{}
+		for typ, scores := range byType {
+			for _, sc := range scores {
+				inner[typ] = append(inner[typ], MemberCoverageScore{Element: sc.Element, Present: sc.Present, Total: sc.Total})
+			}
+		}
+		rep.Coverage[period] = inner
+	}
+	return rep, nil
 }
 
 // Dataset fetches the dataset record from aquilo (which reads fulgora).

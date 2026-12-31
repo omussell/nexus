@@ -1,0 +1,71 @@
+{{define "member"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{if .Name}}{{.Name}} · {{end}}Member {{.ID}} · Pomus</title>
+	<link rel="stylesheet" href="/static/pomus.css">
+	<script src="/static/htmx.js"></script>
+</head>
+<body>
+	{{template "header" .}}
+	<main class="container">
+		<h1>{{if .Name}}{{.Name}}{{else}}Member{{end}} <small>member {{.ID}}</small></h1>
+
+		{{if .Notice}}
+		<p><mark>invalid</mark> — {{.Notice}}</p>
+		{{else if .Err}}
+		<p><mark>unavailable</mark> — gleba could not be reached: {{.Err}}</p>
+		{{else if .Missing}}
+		<p><mark>not found</mark> — gleba holds no participation report for member {{.ID}}.</p>
+		{{else}}
+		{{with .Meta}}<p class="member-meta">{{.}}</p>{{end}}
+
+		<p class="member-total">{{comma .Total}} <small>Total registered records</small></p>
+
+		<nav class="period-filters" aria-label="date">
+			{{range .Periods}}<a href="/members/{{$.ID}}?period={{.Key}}&type={{$.Type}}"{{if eq .Key $.Period}} aria-current="page"{{end}}>{{.Label}}</a>
+			{{end}}
+		</nav>
+
+		{{with .Types}}
+		<nav class="type-filters" aria-label="work type">
+			{{range .}}<a class="chip" href="/members/{{$.ID}}?period={{$.Period}}&type={{.Type}}"{{if eq .Type $.Type}} aria-current="true"{{end}}>{{.Label}}: {{comma .Records}}</a>
+			{{end}}
+		</nav>
+		{{end}}
+
+		{{if .NoData}}
+		<p>No data available for this selection.</p>
+		{{else}}
+		<div class="coverage-grid">
+			{{range .Elements}}
+			<article class="coverage-card">
+				<h3 class="coverage-label">{{.Label}}</h3>
+				<div class="coverage-bar">
+					<progress value="{{.Percent}}" max="100" aria-label="{{.Label}}: {{.Percent}}%"></progress>
+					<span class="coverage-value">{{.Percent}}%</span>
+				</div>
+			</article>
+			{{end}}
+		</div>
+		{{end}}
+
+		{{with .Years}}
+		<details>
+			<summary>Issued years</summary>
+			<table>
+				<tr><th>Year</th><th>Records</th></tr>
+				{{range .}}
+				<tr><td>{{.Year}}</td><td>{{comma .Records}}</td></tr>
+				{{end}}
+			</table>
+		</details>
+		{{end}}
+
+		<p><a href="/members">← Back to members</a></p>
+		{{end}}
+	</main>
+	{{template "footer" .}}
+</body>
+</html>{{end}}

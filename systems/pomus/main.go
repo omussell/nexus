@@ -1,9 +1,9 @@
 // Command pomus serves the frontend for the nexus pipeline: server-rendered,
 // HTML-first pages that present the data owned by the other systems — article
-// metadata from aquilo, citation statistics from gleba, relationships from
-// nexus, and fulgora dataset records via aquilo. The upstreams are read over
-// HTTP at request time; each section degrades on its own when a service is
-// unreachable.
+// metadata from aquilo, citation statistics and member participation reports
+// from gleba, relationships from nexus, and fulgora dataset records via
+// aquilo. The upstreams are read over HTTP at request time; each section
+// degrades on its own when a service is unreachable.
 package main
 
 import (

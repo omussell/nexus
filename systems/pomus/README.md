@@ -16,7 +16,7 @@ The pages read the upstream services over HTTP at request time:
 | flag | env | default | serves |
 |---|---|---|---|
 | `-aquilo` | `POMUS_AQUILO_URL` | `http://localhost:8080` | article metadata (`GET /croid/{croid}`), dataset metadata (`GET /dataset/{croid}`) |
-| `-gleba` | `POMUS_GLEBA_URL` | `http://localhost:8091` | citation statistics (`GET /stats/{croid}`) |
+| `-gleba` | `POMUS_GLEBA_URL` | `http://localhost:8091` | citation statistics (`GET /stats/{croid}`), member participation reports (`GET /members`, `GET /members/{id}`) |
 | `-nexus` | `POMUS_NEXUS_URL` | `http://localhost:8080` | relationships (`GET /croid/{croid}`) |
 
 Point the flags at wherever the services actually listen (aquilo and nexus
@@ -31,4 +31,6 @@ Pages:
 
 - `GET /` — lookup home
 - `GET /croid/{croid}` — article page: metadata (aquilo), statistics (gleba), relationships (nexus); or, when the CROID is a fulgora dataset, a dataset page: registry metadata (aquilo ← fulgora), relationships (nexus)
+- `GET /members` — participation member search (`?q=`, `?limit=`): member ids, names, record counts (gleba)
+- `GET /members/{id}` — one member's participation report, Crossref participation-report style (`?period=`, `?type=`): date and work-type filters, and one percentage per relevant key metadata element (gleba)
 - `GET /healthz` — liveness probe

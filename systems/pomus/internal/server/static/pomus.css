@@ -371,6 +371,102 @@ legend {
   font-weight: 600;
 }
 
+/* Member participation report ------------------------------------------------ */
+
+.member-meta {
+  color: var(--pomus-secondary-color);
+  margin-bottom: 0.5rem;
+}
+
+.member-total {
+  font-size: 2rem;
+  font-weight: 700;
+  margin: 0 0 1rem;
+}
+
+.member-total small {
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.period-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.period-filters a[aria-current] {
+  font-weight: 700;
+  color: var(--pomus-color);
+  text-decoration: underline;
+}
+
+.type-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.chip {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--pomus-color);
+  background-color: transparent;
+  border: 1px solid var(--pomus-border-color);
+  border-radius: 1rem;
+}
+
+.chip:hover {
+  color: var(--pomus-color);
+  text-decoration: none;
+  background-color: var(--pomus-muted-color);
+}
+
+.chip[aria-current] {
+  color: var(--pomus-background-color);
+  background-color: var(--pomus-primary);
+  border-color: var(--pomus-primary);
+}
+
+.coverage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1rem;
+  margin-bottom: var(--pomus-spacing);
+}
+
+.coverage-card {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--pomus-border-color);
+  border-radius: var(--pomus-border-radius);
+}
+
+.coverage-label {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.coverage-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.coverage-bar progress {
+  flex: 1;
+  width: auto;
+}
+
+.coverage-value {
+  min-width: 3.5ch;
+  font-weight: 700;
+  text-align: right;
+}
+
 /* Misc --------------------------------------------------------------------- */
 
 details {

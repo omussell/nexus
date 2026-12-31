@@ -8,6 +8,6 @@ Pomus provides a user interface for browsing and exploring the high-quality, enr
 
 ## Key Functionalities
 
-* **Data Visualization:** Displays processed datasets from Aquilo and relationship metadata from Nexus.
+* **Data Visualization:** Displays processed datasets from Aquilo, relationship metadata from Nexus, and member participation reports from Gleba.
 * **Server-Side Rendering:** Uses a minimalist, server-side approach to deliver content efficiently.
 * **Modern Web Tech:** Employs Pico CSS for lightweight styling and HTMX to handle API requests without complex client-side JavaScript.

@@ -1,0 +1,48 @@
+{{define "members"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Members · Pomus</title>
+	<link rel="stylesheet" href="/static/pomus.css">
+	<script src="/static/htmx.js"></script>
+</head>
+<body>
+	{{template "header" .}}
+	<main class="container">
+		<h1>Members</h1>
+		<p>Participation reports for the members of the corpus: which key
+		metadata elements their records carry. Member names come from the
+		<code>member_info</code> roster.</p>
+
+		<form class="search" action="/members" method="get">
+			<input type="text" name="q" value="{{.Query}}" placeholder="name, DOI prefix, or member id" aria-label="member">
+			<button type="submit">Search</button>
+		</form>
+
+		{{with .Hits}}
+		{{if .Err}}
+		<p><mark>unavailable</mark> — gleba could not be reached: {{.Err}}</p>
+		{{else if .Missing}}
+		<p><mark>none</mark> — gleba holds no participation data (run gleba with -only participation).</p>
+		{{else if not .Data}}
+		<p>No members{{with .Query}} matching <q>{{.}}</q>{{end}}.</p>
+		{{else}}
+		<table>
+			<tr><th>Member</th><th>Name</th><th>Records</th></tr>
+			{{range .Data}}
+			<tr>
+				<td><a href="/members/{{.ID}}">{{.ID}}</a></td>
+				<td><a href="/members/{{.ID}}">{{if .Name}}{{.Name}}{{else}}—{{end}}</a></td>
+				<td>{{.Records}}</td>
+			</tr>
+			{{end}}
+		</table>
+		{{end}}
+		{{end}}
+
+		<p><a href="/">← Back to lookup</a></p>
+	</main>
+	{{template "footer" .}}
+</body>
+</html>{{end}}

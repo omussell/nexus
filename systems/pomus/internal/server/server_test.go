@@ -28,7 +28,38 @@ const (
 
 	retractionBody = `{"croid":"` + retractionCroid + `","source":"retractionwatch","entity_id":"10.1016/j.jcv.2024.106123"}`
 	retractionRels = `[{"croid":"` + retractionCroid + `","relationship":"retracts","related_croid":"` + testCroid + `","created_at":"2026-12-31T11:15:02Z"}]`
+
+	membersBody = `{"members":[{"id":140,"name":"Emerald","records":14362},{"id":78,"name":"Elsevier BV","records":4471}]}`
+	reportBody  = `{"id":140,"name":"Emerald","location":"Leeds, United Kingdom","prefixes":["10.1108","10.1680"],` +
+		`"counts":{"all":14362,"current":100,"backfile":14262},` +
+		`"types":{"all":[{"type":"journal-article","records":14362},{"type":"peer-review","records":5}],` +
+		`"current":[{"type":"journal-article","records":100},{"type":"peer-review","records":3}],` +
+		`"backfile":[{"type":"journal-article","records":14262},{"type":"peer-review","records":2}]},` +
+		`"years":[{"year":2024,"records":100},{"year":2001,"records":50}],` +
+		`"coverage":{"all":{"journal-article":[{"element":"abstracts","present":100,"total":14362},{"element":"references","present":14000,"total":14362}],` +
+		`"peer-review":[{"element":"affiliations","present":5,"total":5}]},` +
+		`"current":{"journal-article":[{"element":"references","present":90,"total":100},{"element":"abstracts","present":50,"total":100}]},` +
+		`"backfile":{"journal-article":[{"element":"references","present":13910,"total":14262}]}}}`
 )
+
+// glebaStub serves the citation statistic at /stats/, the member search at
+// /members, and the member report at /members/{id}.
+func glebaStub(t *testing.T, statsStatus int, statsBody string, membersStatus int, membersBody string, reportStatus int, reportBody string) string {
+	t.Helper()
+	return stubHandler(t, func(w http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/stats/"):
+			writeStub(w, statsStatus, statsBody)
+		case r.URL.Path == "/members":
+			writeStub(w, membersStatus, membersBody)
+		case strings.HasPrefix(r.URL.Path, "/members/"):
+			writeStub(w, reportStatus, reportBody)
+		default:
+			return false
+		}
+		return true
+	})
+}
 
 // stubUpstream serves body at status for any path with the given prefix and
 // returns its base URL.
@@ -387,5 +418,215 @@ func TestStatic(t *testing.T) {
 		if rec.Body.Len() == 0 {
 			t.Errorf("%s: empty body", target)
 		}
+	}
+}
+
+func membersTestConfig(t *testing.T, statsStatus int, membersStatus int, membersBody string, reportStatus int, reportBody string) Config {
+	t.Helper()
+	return Config{
+		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusNotFound, `{"error":"entity not found"}`),
+		GlebaURL:  glebaStub(t, statsStatus, `{"error":"not found"}`, membersStatus, membersBody, reportStatus, reportBody),
+		NexusURL:  stubUpstream(t, "/croid/", http.StatusNotFound, `{"error":"not found"}`),
+	}
+}
+
+func TestMembersSearchPage(t *testing.T) {
+	cfg := membersTestConfig(t, http.StatusNotFound, http.StatusOK, membersBody, http.StatusNotFound, "")
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/members?q=emerald")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	for _, want := range []string{
+		"<title>Members · Pomus</title>",
+		`action="/members"`,
+		`value="emerald"`,
+		`href="/members/140"`,
+		"Emerald",
+		"14362",
+		"Elsevier BV",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("members page missing %q", want)
+		}
+	}
+}
+
+func TestMemberReportPage(t *testing.T) {
+	cfg := membersTestConfig(t, http.StatusNotFound, http.StatusNotFound, "", http.StatusOK, reportBody)
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/members/140")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	for _, want := range []string{
+		"<title>Emerald · Member 140 · Pomus</title>",
+		"Leeds, United Kingdom · DOI prefixes 10.1108, 10.1680",
+		// The upstream default: current records, the type with the most
+		// records, one card per element with a single percentage.
+		`<p class="member-total">100 <small>Total registered records</small></p>`,
+		`href="/members/140?period=all&type=journal-article"`,
+		`<a href="/members/140?period=current&type=journal-article" aria-current="page">Current records</a>`,
+		`href="/members/140?period=backfile&type=journal-article"`,
+		`<a class="chip" href="/members/140?period=current&type=journal-article" aria-current="true">Journal Articles: 100</a>`,
+		`>Peer Reviews: 3</a>`,
+		"<h3 class=\"coverage-label\">References</h3>",
+		"<span class=\"coverage-value\">90%</span>", // 90/100
+		"<span class=\"coverage-value\">50%</span>", // 50/100
+		"<span class=\"coverage-value\">0%</span>",  // an element with no score
+		"Issued years",
+		"<td>2024</td><td>100</td>",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("member page missing %q", want)
+		}
+	}
+	// Canonical element order: references before abstracts.
+	if i, j := strings.Index(html, ">References</h3>"), strings.Index(html, ">Abstracts</h3>"); i > j || i < 0 {
+		t.Error("coverage elements are not in report order")
+	}
+	// The old table format is gone.
+	if strings.Contains(html, "<th>Present</th>") || strings.Contains(html, "<th>Coverage</th>") {
+		t.Error("member page still renders the present/total/coverage table")
+	}
+}
+
+func TestMemberReportPeriodAll(t *testing.T) {
+	cfg := membersTestConfig(t, http.StatusNotFound, http.StatusNotFound, "", http.StatusOK, reportBody)
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/members/140?period=all")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	for _, want := range []string{
+		`<p class="member-total">14,362 <small>Total registered records</small></p>`,
+		`<a href="/members/140?period=all&type=journal-article" aria-current="page">All time</a>`,
+		"<span class=\"coverage-value\">97%</span>", // 14000/14362 rounds down
+		"<span class=\"coverage-value\">1%</span>",  // 100/14362 rounds up
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("all-time page missing %q", want)
+		}
+	}
+}
+
+func TestMemberReportTypeFilter(t *testing.T) {
+	cfg := membersTestConfig(t, http.StatusNotFound, http.StatusNotFound, "", http.StatusOK, reportBody)
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/members/140?period=all&type=peer-review")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	// Peer reviews score on the identity elements only.
+	for _, want := range []string{
+		"<span class=\"coverage-value\">100%</span>", // 5/5 affiliations
+		">ORCID iDs</h3>",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("peer-review page missing %q", want)
+		}
+	}
+	for _, notWant := range []string{">Abstracts</h3>", ">Funder Registry IDs</h3>"} {
+		if strings.Contains(html, notWant) {
+			t.Errorf("peer-review page shows an element that is not relevant: %q", notWant)
+		}
+	}
+}
+
+func TestMemberReportTypeFallback(t *testing.T) {
+	cfg := membersTestConfig(t, http.StatusNotFound, http.StatusNotFound, "", http.StatusOK, reportBody)
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/members/140?period=current&type=nope")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	// An unavailable type falls back to the type with the most records.
+	if html := rec.Body.String(); !strings.Contains(html, `aria-current="true">Journal Articles: 100</a>`) {
+		t.Error("page does not fall back to the most common work type")
+	}
+}
+
+func TestMemberReportNoData(t *testing.T) {
+	body := `{"id":1,"name":"Empty","counts":{"all":5},"types":{"all":[{"type":"report","records":5}]},` +
+		`"coverage":{"all":{"report":[{"element":"references","present":5,"total":5}]}}}`
+	cfg := membersTestConfig(t, http.StatusNotFound, http.StatusNotFound, "", http.StatusOK, body)
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/members/1")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if html := rec.Body.String(); !strings.Contains(html, "No data available for this selection.") {
+		t.Error("page does not report the empty selection")
+	}
+}
+
+func TestCoveragePercent(t *testing.T) {
+	cases := []struct {
+		present, total int64
+		want           int
+	}{
+		{90, 100, 90},
+		{14000, 14362, 97}, // 97.48 rounds down below 99
+		{100, 100, 100},
+		{996, 1000, 99}, // 99.6 floors, never 100
+		{989, 1000, 99}, // 98.9 rounds up
+		{1, 3, 33},
+		{0, 0, 0},
+	}
+	for _, c := range cases {
+		if got := coveragePercent(c.present, c.total); got != c.want {
+			t.Errorf("coveragePercent(%d, %d) = %d, want %d", c.present, c.total, got, c.want)
+		}
+	}
+}
+
+func TestMemberReportNotFound(t *testing.T) {
+	cfg := membersTestConfig(t, http.StatusNotFound, http.StatusNotFound, "", http.StatusNotFound, `{"error":"no participation data for member: 999"}`)
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/members/999")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	if !strings.Contains(html, "gleba holds no participation report for member 999") {
+		t.Error("member page does not report the missing report")
+	}
+}
+
+func TestMembersUpstreamDown(t *testing.T) {
+	cfg := Config{
+		AquiloURL: aquiloStub(t, http.StatusInternalServerError, "", http.StatusInternalServerError, "", http.StatusInternalServerError, ""),
+		GlebaURL:  glebaStub(t, http.StatusInternalServerError, "", http.StatusInternalServerError, "", http.StatusInternalServerError, ""),
+		NexusURL:  stubUpstream(t, "/croid/", http.StatusInternalServerError, ""),
+	}
+	srv := newTestServerConfig(t, cfg)
+	for _, target := range []string{"/members", "/members/140"} {
+		rec := do(t, srv, http.MethodGet, target)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200", target, rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "gleba could not be reached") {
+			t.Errorf("%s: page does not report the unreachable service", target)
+		}
+	}
+}
+
+func TestMemberInvalidID(t *testing.T) {
+	cfg := membersTestConfig(t, http.StatusNotFound, http.StatusOK, membersBody, http.StatusOK, reportBody)
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/members/abc")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "member id must be a number") {
+		t.Error("page does not report the invalid member id")
+	}
+}
+
+func TestMemberNameEscaping(t *testing.T) {
+	body := `{"members":[{"id":1,"name":"<b>Emerald</b>","records":5}]}`
+	cfg := membersTestConfig(t, http.StatusNotFound, http.StatusOK, body, http.StatusOK, reportBody)
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/members")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if html := rec.Body.String(); strings.Contains(html, "<b>Emerald</b>") {
+		t.Error("member name is not escaped")
 	}
 }

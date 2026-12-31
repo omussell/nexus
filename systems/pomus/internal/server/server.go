@@ -12,8 +12,11 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/url"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -45,7 +48,17 @@ func New(cfg Config, logf func(format string, args ...any)) (*Server, error) {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	tmpls, err := template.ParseFS(templateFS, "templates/*.html")
+	tmpls, err := template.New("").Funcs(template.FuncMap{
+		// comma renders a count with thousands separators, the way the
+		// Crossref participation report formats its numbers.
+		"comma": func(n int64) string {
+			s := strconv.FormatInt(n, 10)
+			for i := len(s) - 3; i > 0; i -= 3 {
+				s = s[:i] + "," + s[i:]
+			}
+			return s
+		},
+	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err
 	}
@@ -68,6 +81,8 @@ func New(cfg Config, logf func(format string, args ...any)) (*Server, error) {
 //	GET /croid/{croid}   -> the article page for one CROID, the dataset page
 //	                       when the CROID is a fulgora dataset, or the entity
 //	                       page when it is a fulgora entity record
+//	GET /members         -> the participation member search (?q=, ?limit=)
+//	GET /members/{id}    -> one member's participation report
 //	GET /static/{file}   -> embedded styles and scripts
 //	GET /healthz         -> liveness probe
 func (s *Server) Handler() http.Handler {
@@ -75,6 +90,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.handleHome)
 	mux.HandleFunc("GET /croid", s.handleCroidRedirect)
 	mux.HandleFunc("GET /croid/{croid}", s.handleCroid)
+	mux.HandleFunc("GET /members", s.handleMembers)
+	mux.HandleFunc("GET /members/{id}", s.handleMember)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(s.static)))
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("/", s.handleNotFound)
@@ -178,6 +195,343 @@ type homeView struct {
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "home", homeView{Examples: homeExamples})
+}
+
+// -- participation pages ------------------------------------------------------
+
+// membersView is the participation member search page: the query as typed
+// and the hits gleba returned.
+type membersView struct {
+	Query string
+	Hits  section[[]MemberHit]
+}
+
+// memberPageView is one member's participation report page, formatted like
+// the Crossref participation report: the member name, the total registered
+// records of the selected period, period and work-type filters, and one
+// card per relevant key metadata element showing a single percentage.
+type memberPageView struct {
+	ID       int64
+	Name     string
+	Meta     string
+	Notice   string
+	Err      string
+	Missing  bool
+	Period   string
+	Total    int64
+	Periods  []memberPeriodOpt
+	Types    []memberTypeOpt
+	Type     string
+	Elements []memberElement
+	NoData   bool
+	Years    []MemberYearCount
+}
+
+// memberPeriodOpt is one date-filter option with its record count.
+type memberPeriodOpt struct {
+	Key   string
+	Label string
+	Count int64
+}
+
+// memberTypeOpt is one work-type chip: the gleba type, its display label
+// and its record count in the selected period.
+type memberTypeOpt struct {
+	Type    string
+	Label   string
+	Records int64
+}
+
+// memberElement is one coverage card: the element's display label and its
+// single percentage score.
+type memberElement struct {
+	Label   string
+	Percent int
+}
+
+// memberPeriods are the participation periods as date-filter options, in
+// filter order. gleba classifies records into current (the current year
+// and up to two years previously) and backfile (everything older), in
+// addition to the all-records total.
+var memberPeriods = []struct{ key, label string }{
+	{"all", "All time"},
+	{"current", "Current records"},
+	{"backfile", "Back records"},
+}
+
+// coverageElements are the key metadata elements in report order; the page
+// shows them this way.
+var coverageElements = []string{
+	"references",
+	"abstracts",
+	"orcids",
+	"affiliations",
+	"ror-ids",
+	"funders",
+	"award-numbers",
+	"update-policies",
+	"resource-links",
+	"licenses",
+	"similarity-checking",
+}
+
+// elementLabels are the display labels of the key metadata elements — the
+// ones the Crossref participation report uses.
+var elementLabels = map[string]string{
+	"references":          "References",
+	"abstracts":           "Abstracts",
+	"orcids":              "ORCID iDs",
+	"affiliations":        "Affiliations",
+	"ror-ids":             "ROR IDs",
+	"funders":             "Funder Registry IDs",
+	"award-numbers":       "Funding award numbers",
+	"update-policies":     "Crossmark enabled",
+	"resource-links":      "Text-mining URLs",
+	"licenses":            "License URLs",
+	"similarity-checking": "Similarity Check URLs",
+}
+
+// typeLabels are the display labels of the work types — the ones the
+// Crossref participation report uses for its content-type chips.
+var typeLabels = map[string]string{
+	"book":                "Books",
+	"book-chapter":        "Book Chapters",
+	"book-part":           "Book Parts",
+	"book-section":        "Book Sections",
+	"book-set":            "Book Sets",
+	"book-track":          "Book Tracks",
+	"component":           "Components",
+	"database":            "Databases",
+	"dataset":             "Datasets",
+	"dissertation":        "Dissertations",
+	"edited-book":         "Edited Books",
+	"grant":               "Grants",
+	"journal-article":     "Journal Articles",
+	"monograph":           "Monographs",
+	"other":               "Others",
+	"peer-review":         "Peer Reviews",
+	"posted-content":      "Preprints",
+	"proceedings-article": "Conference Papers",
+	"reference-book":      "Reference Books",
+	"reference-entry":     "Reference Entries",
+	"report":              "Reports",
+	"report-component":    "Report Components",
+	"standard":            "Standards",
+}
+
+// typeLabel returns the display label of a work type: the Crossref label
+// when known, else the type humanized ("journal-issue" → "Journal Issue").
+func typeLabel(typ string) string {
+	if l, ok := typeLabels[typ]; ok {
+		return l
+	}
+	words := strings.Split(typ, "-")
+	for i, w := range words {
+		if w != "" {
+			words[i] = strings.ToUpper(w[:1]) + w[1:]
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// elementRelevance maps each work type to the key metadata elements the
+// Crossref participation report scores for it — the upstream
+// CONTENT_TYPE_COVERAGE_FIELDS mapping, in gleba element names. A type not
+// listed is scored on all 11 elements.
+var (
+	identityElements = []string{"affiliations", "orcids", "ror-ids"}
+	standardElements = []string{"abstracts", "affiliations", "licenses", "orcids", "references", "ror-ids", "similarity-checking", "resource-links"}
+	fundingElements  = []string{"abstracts", "affiliations", "award-numbers", "funders", "licenses", "orcids", "references", "ror-ids", "similarity-checking", "resource-links"}
+)
+
+var elementRelevance = map[string][]string{
+	"book":                coverageElements,
+	"book-chapter":        coverageElements,
+	"edited-book":         coverageElements,
+	"journal-article":     coverageElements,
+	"monograph":           coverageElements,
+	"proceedings-article": coverageElements,
+	"reference-book":      coverageElements,
+	"report":              coverageElements,
+	"dissertation":        coverageElements,
+	"book-part":           fundingElements,
+	"book-section":        fundingElements,
+	"other":               fundingElements,
+	"posted-content":      fundingElements,
+	"report-component":    fundingElements,
+	"component":           standardElements,
+	"reference-entry":     standardElements,
+	"standard":            standardElements,
+	"book-set":            identityElements,
+	"peer-review":         identityElements,
+	"book-track":          {"abstracts", "affiliations", "licenses", "orcids", "references", "ror-ids", "similarity-checking"},
+	"database":            {"affiliations", "licenses", "orcids", "ror-ids"},
+	"dataset":             {"affiliations", "award-numbers", "funders", "licenses", "orcids", "references", "ror-ids", "similarity-checking", "resource-links"},
+	"grant":               {"affiliations", "award-numbers", "funders", "orcids", "ror-ids"},
+}
+
+// relevantElement reports whether an element is scored for a work type.
+func relevantElement(typ, element string) bool {
+	els, ok := elementRelevance[typ]
+	if !ok {
+		return true
+	}
+	for _, e := range els {
+		if e == element {
+			return true
+		}
+	}
+	return false
+}
+
+// coveragePercent renders one element's coverage as a whole percentage the
+// way the Crossref participation report does: rounded below 99, floored at
+// or above it, so 99.6 never shows as 100.
+func coveragePercent(present, total int64) int {
+	if total <= 0 {
+		return 0
+	}
+	p := float64(present) * 100 / float64(total)
+	if p < 99 {
+		return int(math.Round(p))
+	}
+	return int(math.Floor(p))
+}
+
+func (s *Server) handleMembers(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	limit := 20
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	if limit > 100 {
+		limit = 100
+	}
+
+	hits, err := s.up.SearchMembers(r.Context(), q, limit)
+	var hitsSection section[[]MemberHit]
+	if err != nil {
+		msg, nf := classifyErr(err)
+		hitsSection = section[[]MemberHit]{Err: msg, Missing: nf}
+	} else {
+		hitsSection = section[[]MemberHit]{Data: hits}
+	}
+	s.render(w, http.StatusOK, "members", membersView{Query: q, Hits: hitsSection})
+}
+
+func (s *Server) handleMember(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	page := memberPageView{ID: id}
+	if err != nil {
+		page.Notice = "member id must be a number"
+		s.render(w, http.StatusOK, "member", page)
+		return
+	}
+
+	rep, err := s.up.MemberReport(r.Context(), id)
+	if err != nil {
+		msg, nf := classifyErr(err)
+		page.Err, page.Missing = msg, nf
+		s.render(w, http.StatusOK, "member", page)
+		return
+	}
+
+	q := r.URL.Query()
+	period := q.Get("period")
+	if !validPeriod(period) {
+		period = memberPeriods[1].key // the upstream default: current records
+	}
+	page.Name = rep.Name
+	switch {
+	case rep.Location != "" && len(rep.Prefixes) > 0:
+		page.Meta = rep.Location + " · DOI prefixes " + strings.Join(rep.Prefixes, ", ")
+	case rep.Location != "":
+		page.Meta = rep.Location
+	case len(rep.Prefixes) > 0:
+		page.Meta = "DOI prefixes " + strings.Join(rep.Prefixes, ", ")
+	}
+	page.Years = rep.Years
+	page.Period = period
+	page.Total = rep.Counts[period]
+	for _, p := range memberPeriods {
+		page.Periods = append(page.Periods, memberPeriodOpt{Key: p.key, Label: p.label, Count: rep.Counts[p.key]})
+	}
+
+	// The work-type chips: the types with records in the selected period,
+	// sorted by label like the upstream report.
+	for _, t := range rep.Types[period] {
+		if t.Records > 0 {
+			page.Types = append(page.Types, memberTypeOpt{Type: t.Type, Label: typeLabel(t.Type), Records: t.Records})
+		}
+	}
+	sort.Slice(page.Types, func(i, j int) bool { return page.Types[i].Label < page.Types[j].Label })
+
+	// The selected type: the one asked for when it has records in the
+	// period, else the type with the most records (ties keep the first).
+	page.Type = q.Get("type")
+	if !hasType(page.Types, page.Type) {
+		page.Type = ""
+		for _, t := range page.Types {
+			if page.Type == "" || t.Records > typeRecords(page.Types, page.Type) {
+				page.Type = t.Type
+			}
+		}
+	}
+
+	// One card per element relevant to the selected type, in report order;
+	// an element with no score renders as 0%, the way the upstream report
+	// treats absent coverage.
+	if page.Type != "" {
+		scores := map[string]MemberCoverageScore{}
+		for _, sc := range rep.Coverage[period][page.Type] {
+			scores[sc.Element] = sc
+		}
+		for _, e := range coverageElements {
+			if !relevantElement(page.Type, e) {
+				continue
+			}
+			sc := scores[e]
+			page.Elements = append(page.Elements, memberElement{
+				Label:   elementLabels[e],
+				Percent: coveragePercent(sc.Present, sc.Total),
+			})
+		}
+	}
+	page.NoData = len(page.Elements) == 0
+
+	s.render(w, http.StatusOK, "member", page)
+}
+
+// validPeriod reports whether p is one of the participation periods.
+func validPeriod(p string) bool {
+	for _, e := range memberPeriods {
+		if e.key == p {
+			return true
+		}
+	}
+	return false
+}
+
+// hasType reports whether typ is one of the work types.
+func hasType(types []memberTypeOpt, typ string) bool {
+	for _, t := range types {
+		if t.Type == typ {
+			return true
+		}
+	}
+	return false
+}
+
+// typeRecords returns the record count of one work type.
+func typeRecords(types []memberTypeOpt, typ string) int64 {
+	for _, t := range types {
+		if t.Type == typ {
+			return t.Records
+		}
+	}
+	return 0
 }
 
 func (s *Server) handleCroidRedirect(w http.ResponseWriter, r *http.Request) {
