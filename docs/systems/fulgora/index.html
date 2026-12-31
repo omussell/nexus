@@ -13,16 +13,16 @@
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798574932"
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798724843"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798574932"
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798724843"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798574932" media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798574932"
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798724843" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798724843"
         media="screen" />
 
     <script>
-        var DOCTAVE_TIMESTAMP = "1798574932";
+        var DOCTAVE_TIMESTAMP = "1798724843";
         var BASE_PATH = "/";
         var color = localStorage.getItem('doctave-color')
 
@@ -150,6 +150,12 @@ the others:</p>
 <td>commit date of the CSV</td>
 <td><code>output/retractionwatch-&lt;date&gt;.json</code> (NDJSON)</td>
 </tr>
+<tr>
+<td><code>member_info</code></td>
+<td><a href="https://api.crossref.org/members">Crossref member roster</a> (cursor-paginated REST API)</td>
+<td>collection date (UTC)</td>
+<td><code>output/member_info-&lt;date&gt;.json</code> (NDJSON)</td>
+</tr>
 </tbody>
 </table>
 <p>Each source implements the <code>Source</code> interface defined in
@@ -166,7 +172,7 @@ writing to a temporary file first and renaming it into place, so an interrupted
 download never leaves a partial file behind.</p>
 <p><strong>ROR</strong> queries the Zenodo community API
 (<code>GET /api/communities/ror-data/records?sort=newest</code>), takes the newest
-record's newest file, and derives the version from the filename
+record's zip file, and derives the version from the filename
 (<code>v1.34-2023-10-12-ror-data.zip</code> → <code>1.34</code>). Processing reads the JSON entry
 of the raw zip, parses the dump, and writes <code>ror-&lt;version&gt;.json</code> (NDJSON, one
 organization per line); the dump's CSV entry is not written to the output.</p>
@@ -183,8 +189,9 @@ and writes <code>retractionwatch-&lt;version&gt;.json</code> (NDJSON, one row pe
 </li>
 <li>
 <p><strong>Skip if known</strong> — if that <code>(source, version)</code> pair is already in the
-registry, return the recorded paths immediately (no download). This is what
-makes <code>fetch</code> safe to run on a schedule.</p>
+registry, return the recorded paths immediately (no download), after
+backfilling any missing entity CROIDs (step 6). This is what makes <code>fetch</code>
+safe to run on a schedule.</p>
 </li>
 <li>
 <p><strong>Download</strong> — fetch the raw file into
@@ -203,36 +210,38 @@ source (both done by <code>internal/store</code>).</p>
 <li>
 <p><strong>Mint CROID</strong> — if <code>--croid-url</code> is configured, a CROID is minted for the
 dataset via the CROID service, keyed by <code>dataset:&lt;source&gt;:&lt;version&gt;</code>.
-The CROID is stored in the <code>croid</code> column and logged as part of the result.</p>
+The CROID is stored in the <code>croid</code> column and logged as part of the result.
+If the source implements <code>source.EntityIDSource</code> (ROR does), a CROID is
+also minted for every entity ID in the output (keyed <code>&lt;source&gt;:&lt;entity ID&gt;</code>)
+and stored in the <code>entities</code> table, so downstream systems can reference
+individual records — e.g. one CROID per ROR ID.</p>
 </li>
 <li>
 <p><strong>Export Parquet</strong> — if <code>--parquet-dir</code> is configured, the standardized
-output is converted to Parquet format and written as
-<code>&lt;parquetDir&gt;/{croid}.parquet</code> using an atomic write (<code>.tmp</code> → rename).</p>
+output is converted to Parquet format: a consolidated
+<code>&lt;root&gt;/&lt;source&gt;/output/&lt;source&gt;-&lt;version&gt;.parquet</code> is written next to the
+JSON output (so consumers can derive its path from the recorded output
+path), and after minting the CROID a <code>{croid}.parquet</code> is written into the
+parquet directory. Both use an atomic write (<code>.tmp</code> → rename).</p>
 <p>Parquet mapping for each source:</p>
 <table>
 <thead>
 <tr>
 <th>source</th>
 <th>Parquet struct</th>
-<th>key fields</th>
+<th>columns</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>ror</code></td>
 <td><code>ROROrganization</code></td>
-<td><code>ror_id</code>, <code>name</code>, <code>type</code>, <code>country_code</code>, <code>country</code>, <code>aliases</code>, <code>acronym</code>, <code>labels</code>, <code>links</code>, <code>external_ids</code>, <code>establishment_date</code></td>
+<td><code>ror_id</code>, <code>name</code> (ror_display name, falling back to label), <code>country</code> (country code), <code>status</code>, <code>names</code> (all name values), <code>types</code>, <code>aliases</code>, <code>acronym</code>, <code>labels</code>, <code>links</code> (URLs), <code>external_ids</code> (type → id), <code>established</code> (year)</td>
 </tr>
 <tr>
 <td><code>retractionwatch</code></td>
 <td><code>RetractionWatchRecord</code></td>
-<td><code>paper_title</code>, <code>author</code>, <code>journal</code>, <code>original_paper_doi</code>, <code>retraction_doi</code>, <code>retraction_type</code>, <code>retraction_reason</code>, <code>retraction_date</code></td>
-</tr>
-<tr>
-<td>other</td>
-<td><code>Record</code></td>
-<td><code>data</code> (raw JSON)</td>
+<td><code>article_type</code>, <code>author</code>, <code>country</code>, <code>institution</code>, <code>journal</code>, <code>notes</code>, <code>original_paper_doi</code>, <code>original_paper_date</code>, <code>paper_title</code> (CSV <code>Title</code>), <code>retraction_date</code>, <code>retraction_doi</code>, <code>retraction_reason</code> (CSV <code>Reason</code>), <code>retraction_type</code> (CSV <code>RetractionNature</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -243,14 +252,15 @@ output is converted to Parquet format and written as
 result under <code>output/</code>, per source:</p>
 <pre><code>&lt;root&gt;/&lt;source&gt;/initial_input/&lt;source&gt;-&lt;version&gt;_&lt;timestamp&gt;&lt;ext&gt;   (raw file)
 &lt;root&gt;/&lt;source&gt;/output/&lt;source&gt;-&lt;version&gt;.json                      (standardized, NDJSON)
-&lt;parquetDir&gt;/{croid}.parquet                                        (Parquet export, if configured)
+&lt;root&gt;/&lt;source&gt;/output/&lt;source&gt;-&lt;version&gt;.parquet                   (consolidated Parquet export)
+&lt;parquetDir&gt;/{croid}.parquet                                        (CROID-named Parquet export, if configured)
 </code></pre>
 <p>The <code>--root</code> flag (or <code>FULGORA_ROOT</code>) controls where the source tree lives.
 The <code>--parquet-dir</code> flag (or <code>FULGORA_PARQUET_DIR</code>) controls where Parquet
 files are written.</p>
 <h3 id="the-registry">The registry</h3>
 <p>All records live in a SQLite database (default file <code>fulgora.db</code>, pure Go
-driver <code>modernc.org/sqlite</code>, WAL mode, single writer connection). Two tables
+driver <code>modernc.org/sqlite</code>, WAL mode, single writer connection). Three tables
 (defined in <code>internal/migrate/schema.sql</code>, applied idempotently on startup):</p>
 <ul>
 <li><code>datasets</code> — one row per collected version of a source: <code>source</code>, <code>version</code>,
@@ -260,6 +270,10 @@ configured). <code>UNIQUE (source, version)</code> guarantees each version is re
 once.</li>
 <li><code>latest</code> — one row per source, pointing (via <code>dataset_id</code>) at the most recent
 <code>datasets</code> row.</li>
+<li><code>entities</code> — one row per dataset record identifier that has a minted CROID:
+<code>source</code>, <code>entity_id</code> (e.g. a ROR ID), <code>croid</code>, <code>created_at</code>.
+<code>PRIMARY KEY (source, entity_id)</code>; written by the collector for sources that
+implement <code>source.EntityIDSource</code>.</li>
 </ul>
 <p>Persistence queries are written in SQL under <code>db/queries/</code> and compiled by
 <code>sqlc</code> into <code>internal/db/</code> (package <code>db</code>, generated — do not edit).
@@ -442,11 +456,11 @@ sqlc.yaml                      -&gt;  sqlc config
             </div>
         </div>
     </div>
-    <script type="text/javascript" src="assets/katex.js?v=1798574932"></script>
-    <script type="text/javascript" src="assets/mermaid.js?v=1798574932"></script>
-    <script type="text/javascript" src="assets/elasticlunr.js?v=1798574932"></script>
-    <script type="text/javascript" src="assets/prism.js?v=1798574932"></script>
-    <script type="text/javascript" src="assets/doctave-app.js?v=1798574932"></script>
+    <script type="text/javascript" src="assets/katex.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798724843"></script>
 
     <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
 

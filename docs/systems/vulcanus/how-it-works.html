@@ -13,16 +13,16 @@
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798574932"
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798724843"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798574932"
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798724843"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798574932" media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798574932"
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798724843" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798724843"
         media="screen" />
 
     <script>
-        var DOCTAVE_TIMESTAMP = "1798574932";
+        var DOCTAVE_TIMESTAMP = "1798724843";
         var BASE_PATH = "/";
         var color = localStorage.getItem('doctave-color')
 
@@ -110,6 +110,9 @@ matching DOI.</li>
 </ul>
 <p>The views are only built when the <code>-match-retractions</code> flag is given and are a
 projection over the loaded tables — they never copy data.</p>
+<p>Vulcanus can also match the member id each Nauvis record carries (<code>record.member</code>)
+against the <code>member_info</code> roster, building a <code>member_records</code> view (<code>-match-members</code>)
+that exposes each record next to its member's id and primary name.</p>
 <p>The ROR matching (<code>-match-ror</code>) extracts DOI, funder names, and affiliation names
 from the <code>nauvis</code> records, matches them against the ROR database in DuckDB using
 a parallel worker pool, and writes results to <code>ror_funder_matches</code> and
@@ -186,7 +189,7 @@ if it does not exist. <code>resetTable(ctx, tx, name)</code> calls <code>ensureT
 <code>DELETE FROM &lt;table&gt;</code> so re-running a provider replaces its previous snapshot.</p>
 <p>Both use <code>quoted(name)</code> to safely embed table names in SQL — wrapping in double
 quotes and escaping embedded quotes.</p>
-<h3 id="3.-matching-—-internal/ingest/retractions.go-and-internal/ingest/ror_matches.go">3. Matching — <code>internal/ingest/retractions.go</code> and <code>internal/ingest/ror_matches.go</code></h3>
+<h3 id="3.-matching-—-internal/ingest/retractions.go-,-internal/ingest/member_matches.go-,-internal/ingest/ror_matches.go-and-internal/ingest/citation_matches.go">3. Matching — <code>internal/ingest/retractions.go</code>, <code>internal/ingest/member_matches.go</code>, <code>internal/ingest/ror_matches.go</code> and <code>internal/ingest/citation_matches.go</code></h3>
 <h4 id="retraction-matching-(-runretractionmatches-)">Retraction matching (<code>RunRetractionMatches</code>)</h4>
 <p>When <code>-match-retractions</code> is set, Vulcanus rebuilds the <code>retractions</code> view:</p>
 <p><strong><code>retractions</code> view</strong> — joins Nauvis against retractionwatch on DOI:</p>
@@ -202,6 +205,22 @@ JOIN retractionwatch AS r
 </code></pre>
 <p>The view is a no-op if either <code>nauvis</code> or <code>retractionwatch</code> table is absent,
 so providers can be ingested at different times.</p>
+<h4 id="member-matching-(-runmembermatches-)">Member matching (<code>RunMemberMatches</code>)</h4>
+<p>When <code>-match-members</code> is set, Vulcanus rebuilds the <code>member_records</code> view:</p>
+<p><strong><code>member_records</code> view</strong> — joins Nauvis against member_info on the member id:</p>
+<pre><code class="language-sql">CREATE OR REPLACE VIEW member_records AS
+SELECT
+    n.record AS nauvis_record,
+    n.doi,
+    m.member_id,
+    m.primary_name AS member_name
+FROM nauvis AS n
+JOIN member_info AS m
+  ON json_extract_string(n.record, '$.member') = m.member_id
+</code></pre>
+<p>Records whose <code>member</code> field is absent, or whose member id is not in the roster,
+drop out of the inner join. The view is a no-op if either <code>nauvis</code> or
+<code>member_info</code> table is absent, so providers can be ingested at different times.</p>
 <h4 id="ror-matching-(-runrormatches-)">ROR matching (<code>RunRORMatches</code>)</h4>
 <p>When <code>-match-ror</code> is set, Vulcanus:</p>
 <ol>
@@ -216,6 +235,30 @@ with columns: <code>nauvis_item_doi</code>, <code>name</code>, <code>ror_id</cod
 </ol>
 <p>The matching tables are reset (dropped and recreated) before each run so the
 results are idempotent.</p>
+<h4 id="citation-matching-(-runcitationmatches-)">Citation matching (<code>RunCitationMatches</code>)</h4>
+<p>When <code>-match-citations</code> is set, Vulcanus matches the reference lists of the
+nauvis records against the nauvis corpus itself, writing edges to
+<code>citation_matches</code> (<code>citing_doi</code>, <code>cited_doi</code>, <code>reference</code>, <code>method</code>,
+<code>confidence</code>). This rebuilds citation counts from the data rather than
+trusting any precomputed count:</p>
+<ol>
+<li><strong>Direct DOI references.</strong> A reference carrying a <code>DOI</code> is an exact edge
+(<code>method</code> <code>doi</code>, confidence 100) when the target DOI is in the corpus.</li>
+<li><strong>Title matching.</strong> The rest are matched by the <code>citations</code> package:
+reference strings are blocked against an inverted index of corpus title
+tokens, candidates are scored with fuzzy title similarity
+(<code>internal/match</code>), and author agreement corroborates weaker matches while
+year disagreement vetoes them. Fragments shorter than three words and
+matches below high confidence without author corroboration are rejected.</li>
+</ol>
+<p>The table is dropped and recreated before each run, so results are
+idempotent. Downstream systems (gleba) count edges per <code>cited_doi</code> to get
+citation statistics.</p>
+<p>The matcher's constants (score thresholds, the minimum reference length, the
+candidate caps) live in <code>internal/citations/citations.go</code> and are calibrated
+against the current test subset of the data; they should be revisited when
+the full dataset is available, along with any exclusion lists (as ROR
+matching carries, derived from matching across the full dataset).</p>
 <h3 id="4.-entry-point-—-main.go">4. Entry point — <code>main.go</code></h3>
 <p><code>main.go</code> orchestrates the batch workflow:</p>
 <pre><code>-nauvis-db      Nauvis SQLite database path (default nauvis.db)
@@ -227,6 +270,8 @@ results are idempotent.</p>
 -parquet        Read Parquet files instead of JSON (default false)
 -match-ror      Run ROR matching after ingestion (default false)
 -match-retractions Run retraction matching after ingestion (default false)
+-match-members  Run member matching after ingestion (default false)
+-match-citations Run citation matching after ingestion (default false)
 </code></pre>
 <p>Flow:</p>
 <ol>
@@ -236,7 +281,9 @@ results are idempotent.</p>
 <li>If <code>-only</code> includes nauvis: open the Nauvis store, ingest files into DuckDB.</li>
 <li>If <code>-only</code> includes fulgora: open the Fulgora store, ingest files into DuckDB.</li>
 <li>If <code>-match-retractions</code>: rebuild the <code>retractions</code> view.</li>
+<li>If <code>-match-members</code>: rebuild the <code>member_records</code> view.</li>
 <li>If <code>-match-ror</code>: run ROR matching against nauvis records.</li>
+<li>If <code>-match-citations</code>: run citation matching against nauvis records.</li>
 <li>Exit.</li>
 </ol>
 <h2 id="the-database">The database</h2>
@@ -268,7 +315,8 @@ record, the raw JSON document preserved as-is:</p>
 </table>
 <p>When ingesting via Parquet (<code>-parquet</code>), the source files have 31 typed columns
 for Nauvis (DOI, title, author_name[], funder_name[], etc.) and source-specific
-schemas for Fulgora (e.g. ROR organizations with ror_id, name, type, country, etc.).
+schemas for Fulgora (e.g. ROR organizations with ror_id, name, country, status,
+names, etc.).
 DuckDB's <code>read_parquet()</code> efficiently reads these columns, and <code>to_json(row(*))</code>
 converts each row back to a JSON string that matches the existing <code>record JSON</code>
 column schema.</p>
@@ -302,10 +350,34 @@ that sits on the same Nauvis↔retractionwatch <code>JOIN</code>:</p>
 <td>VARCHAR</td>
 <td>the DOI that linked the two (Nauvis's <code>DOI</code>)</td>
 </tr>
+<tr>
+<td><code>member_records</code></td>
+<td><code>nauvis_record</code></td>
+<td>JSON</td>
+<td>the full Nauvis record (Crossref item)</td>
+</tr>
+<tr>
+<td></td>
+<td><code>doi</code></td>
+<td>VARCHAR</td>
+<td>the record's DOI</td>
+</tr>
+<tr>
+<td></td>
+<td><code>member_id</code></td>
+<td>VARCHAR</td>
+<td>the member id the record carries</td>
+</tr>
+<tr>
+<td></td>
+<td><code>member_name</code></td>
+<td>VARCHAR</td>
+<td>the member's primary name from the roster</td>
+</tr>
 </tbody>
 </table>
 <p>Each Fulgora source gets its own table. Denormalized columns are added to the
-<code>ror</code> and <code>retractionwatch</code> tables for efficient querying.</p>
+<code>ror</code>, <code>retractionwatch</code>, and <code>member_info</code> tables for efficient querying.</p>
 <p>The ROR matching tables (<code>-match-ror</code>) hold structured match results:</p>
 <table>
 <thead>
@@ -341,7 +413,7 @@ directly against the stored text once the load has happened.</p>
 re-inserting, so re-running a provider produces a clean snapshot without
 accumulating duplicates.</p>
 <h2 id="running-vulcanus">Running Vulcanus</h2>
-<pre><code class="language-bash">go run . [-only all|nauvis|fulgora|match] [-nauvis-dir path] [-fulgora-dir path] [-duckdb vulcanus.duckdb] [-parquet] [-match-retractions] [-match-ror]
+<pre><code class="language-bash">go run . [-only all|nauvis|fulgora|match] [-nauvis-dir path] [-fulgora-dir path] [-duckdb vulcanus.duckdb] [-parquet] [-match-retractions] [-match-members] [-match-ror] [-match-citations]
 </code></pre>
 <table>
 <thead>
@@ -396,6 +468,11 @@ accumulating duplicates.</p>
 <td><code>-match-ror</code></td>
 <td><code>false</code></td>
 <td>Run ROR matching after ingestion</td>
+</tr>
+<tr>
+<td><code>-match-citations</code></td>
+<td><code>false</code></td>
+<td>Run citation matching after ingestion</td>
 </tr>
 </tbody>
 </table>
@@ -507,13 +584,19 @@ it adds views and match tables on top of the source data.</p>
                             <a href='#table-management'>Table management</a>
                         </li>
                         <li class='page-nav-level-3'>
-                            <a href='#3.-matching-—-internal/ingest/retractions.go-and-internal/ingest/ror_matches.go'>3. Matching — internal/ingest/retractions.go and internal/ingest/ror_matches.go</a>
+                            <a href='#3.-matching-—-internal/ingest/retractions.go-,-internal/ingest/member_matches.go-,-internal/ingest/ror_matches.go-and-internal/ingest/citation_matches.go'>3. Matching — internal/ingest/retractions.go, internal/ingest/member_matches.go, internal/ingest/ror_matches.go and internal/ingest/citation_matches.go</a>
                         </li>
                         <li class='page-nav-level-4'>
                             <a href='#retraction-matching-(-runretractionmatches-)'>Retraction matching (RunRetractionMatches)</a>
                         </li>
                         <li class='page-nav-level-4'>
+                            <a href='#member-matching-(-runmembermatches-)'>Member matching (RunMemberMatches)</a>
+                        </li>
+                        <li class='page-nav-level-4'>
                             <a href='#ror-matching-(-runrormatches-)'>ROR matching (RunRORMatches)</a>
+                        </li>
+                        <li class='page-nav-level-4'>
+                            <a href='#citation-matching-(-runcitationmatches-)'>Citation matching (RunCitationMatches)</a>
                         </li>
                         <li class='page-nav-level-3'>
                             <a href='#4.-entry-point-—-main.go'>4. Entry point — main.go</a>
@@ -552,11 +635,11 @@ it adds views and match tables on top of the source data.</p>
             </div>
         </div>
     </div>
-    <script type="text/javascript" src="assets/katex.js?v=1798574932"></script>
-    <script type="text/javascript" src="assets/mermaid.js?v=1798574932"></script>
-    <script type="text/javascript" src="assets/elasticlunr.js?v=1798574932"></script>
-    <script type="text/javascript" src="assets/prism.js?v=1798574932"></script>
-    <script type="text/javascript" src="assets/doctave-app.js?v=1798574932"></script>
+    <script type="text/javascript" src="assets/katex.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798724843"></script>
 
     <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
 

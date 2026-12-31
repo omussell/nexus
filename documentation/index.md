@@ -10,8 +10,8 @@ items.
 
 ```
 nauvis (Crossref snapshots) ─┐
-                             ├─▶ vulcanus (DuckDB ingest + ROR/retraction matching) ─▶ nexus (relationships) ─▶ aquilo (HTTP API)
-fulgora (ROR, Retraction Watch) ─┘
+                             ├─▶ vulcanus (DuckDB ingest + ROR/retraction matching) ─▶ nexus (relationships) ─▶ aquilo (HTTP API) ─┐
+fulgora (ROR, Retraction Watch, member roster) ─┘           vulcanus ─▶ gleba (stats, participation) ──────────────────────────────┴─▶ pomus (HTML UI)
 ```
 
 CROID ([croid](https://omussell.github.io/nexus/systems/croid/)) mints the stable identifiers used across
@@ -23,11 +23,11 @@ system builds on.
 | System | Purpose |
 |---|---|
 | [NAUVIS](https://omussell.github.io/nexus/systems/nauvis/) | Decompresses Crossref `.json.gz` snapshots into SQLite-indexed JSON; mints CROIDs and Parquet exports |
-| [FULGORA](https://omussell.github.io/nexus/systems/fulgora/) | Downloads and standardizes external datasets (ROR, Retraction Watch) with version tracking |
+| [FULGORA](https://omussell.github.io/nexus/systems/fulgora/) | Downloads and standardizes external datasets (ROR, Retraction Watch, Crossref member roster) with version tracking |
 | [CROID](https://omussell.github.io/nexus/systems/croid/) | HTTP service minting and serving URL-safe CROID strings |
 | [VULCANUS](https://omussell.github.io/nexus/systems/vulcanus/) | Ingests nauvis + fulgora data into DuckDB; runs funder and retraction matching |
 | [NEXUS](https://omussell.github.io/nexus/systems/nexus/) | Generates relationship metadata (funding links, retractions) from the processed data |
 | [AQUILO](https://omussell.github.io/nexus/systems/aquilo/) | JSON HTTP API serving nauvis records and relationships |
-| [GLEBA](https://omussell.github.io/nexus/systems/gleba/) | Planned: data statistics and metrics (citation counts, patterns) |
-| [POMUS](https://omussell.github.io/nexus/systems/pomus/) | Planned: HTML UI for browsing the processed data |
+| [GLEBA](https://omussell.github.io/nexus/systems/gleba/) | Data statistics and metrics: citation counts, member participation reports |
+| [POMUS](https://omussell.github.io/nexus/systems/pomus/) | HTML UI for browsing the processed data |
 | [PID](https://omussell.github.io/nexus/systems/pid/) | Shared DOI normalization/extraction library used by all systems |

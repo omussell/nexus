@@ -13,16 +13,16 @@
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798574931"
+    <link rel="stylesheet" type="text/css" href="assets/normalize.css?v=1798724843"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798574931"
+    <link rel="stylesheet" type="text/css" href="assets/doctave-style.css?v=1798724843"
         media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798574931" media="screen" />
-    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798574931"
+    <link rel="stylesheet" type="text/css" href="assets/katex.css?v=1798724843" media="screen" />
+    <link rel="stylesheet" type="text/css" href="assets/prism-ghcolors.css?v=1798724843"
         media="screen" />
 
     <script>
-        var DOCTAVE_TIMESTAMP = "1798574931";
+        var DOCTAVE_TIMESTAMP = "1798724843";
         var BASE_PATH = "/";
         var color = localStorage.getItem('doctave-color')
 
@@ -92,8 +92,8 @@ columnar store, and derives funding and retraction relationships between
 items.</p>
 <h2 id="pipeline">Pipeline</h2>
 <pre><code>nauvis (Crossref snapshots) ─┐
-                             ├─▶ vulcanus (DuckDB ingest + ROR/retraction matching) ─▶ nexus (relationships) ─▶ aquilo (HTTP API)
-fulgora (ROR, Retraction Watch) ─┘
+                             ├─▶ vulcanus (DuckDB ingest + ROR/retraction matching) ─▶ nexus (relationships) ─▶ aquilo (HTTP API) ─┐
+fulgora (ROR, Retraction Watch, member roster) ─┘           vulcanus ─▶ gleba (stats, participation) ──────────────────────────────┴─▶ pomus (HTML UI)
 </code></pre>
 <p>CROID (<a href="./systems/croid/">croid</a>) mints the stable identifiers used across
 the pipeline; <a href="./systems/pid/">pid</a> is the shared DOI-handling library every
@@ -113,7 +113,7 @@ system builds on.</p>
 </tr>
 <tr>
 <td><a href="./systems/fulgora/">FULGORA</a></td>
-<td>Downloads and standardizes external datasets (ROR, Retraction Watch) with version tracking</td>
+<td>Downloads and standardizes external datasets (ROR, Retraction Watch, Crossref member roster) with version tracking</td>
 </tr>
 <tr>
 <td><a href="./systems/croid/">CROID</a></td>
@@ -133,11 +133,11 @@ system builds on.</p>
 </tr>
 <tr>
 <td><a href="./systems/gleba/">GLEBA</a></td>
-<td>Planned: data statistics and metrics (citation counts, patterns)</td>
+<td>Data statistics and metrics: citation counts, member participation reports</td>
 </tr>
 <tr>
 <td><a href="./systems/pomus/">POMUS</a></td>
-<td>Planned: HTML UI for browsing the processed data</td>
+<td>HTML UI for browsing the processed data</td>
 </tr>
 <tr>
 <td><a href="./systems/pid/">PID</a></td>
@@ -178,11 +178,11 @@ system builds on.</p>
             </div>
         </div>
     </div>
-    <script type="text/javascript" src="assets/katex.js?v=1798574931"></script>
-    <script type="text/javascript" src="assets/mermaid.js?v=1798574931"></script>
-    <script type="text/javascript" src="assets/elasticlunr.js?v=1798574931"></script>
-    <script type="text/javascript" src="assets/prism.js?v=1798574931"></script>
-    <script type="text/javascript" src="assets/doctave-app.js?v=1798574931"></script>
+    <script type="text/javascript" src="assets/katex.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/mermaid.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/elasticlunr.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/prism.js?v=1798724843"></script>
+    <script type="text/javascript" src="assets/doctave-app.js?v=1798724843"></script>
 
     <script type='text/javascript' src="assets/livereload.js?port=35729" async="" defer=""></script>
 
