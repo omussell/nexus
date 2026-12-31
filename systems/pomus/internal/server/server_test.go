@@ -126,7 +126,13 @@ func TestHome(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	html := rec.Body.String()
-	for _, want := range []string{"<title>Pomus</title>", `action="/croid"`, `name="croid"`} {
+	for _, want := range []string{
+		"<title>Pomus</title>",
+		`action="/croid"`,
+		`name="croid"`,
+		"Test examples",
+		"/croid/_NuKI31J0Nz5g42odvXxHtsV8vXnzM7a",
+	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("home page missing %q", want)
 		}

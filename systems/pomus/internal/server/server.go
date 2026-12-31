@@ -151,8 +151,33 @@ type entityData struct {
 	Status   string
 }
 
+// homeExample is one curated CROID linked from the home page, showcasing a
+// page type and the relationship it carries.
+type homeExample struct {
+	Kind  string // page type: Article, Entity, Dataset
+	Label string // human-readable name, shown before the CROID
+	Croid string
+	Note  string // what the page demonstrates
+}
+
+// homeExamples are the test CROIDs linked from the home page. They are stable
+// fixtures in the local databases.
+var homeExamples = []homeExample{
+	{Kind: "Article", Label: "Funded article", Croid: "_NuKI31J0Nz5g42odvXxHtsV8vXnzM7a", Note: "is-funded-by · from ROR 2.17"},
+	{Kind: "Article", Label: "Retracted article", Croid: "VHbh1Gj-YCYcA7MmPiN5BnQdtpLtZZwr", Note: "is-retracted-by · from Retraction Watch 2026-12-30"},
+	{Kind: "Entity", Label: "Chinese National Natural Science Foundation", Croid: "I4CgtJuVPTb4vNpZmWvKus60oM1LSsWI", Note: "funder organisation · ROR"},
+	{Kind: "Entity", Label: "Cariplo Foundation", Croid: "OZFf9vBJ7b5zHKUhVleUsf5TbZzb0sXQ", Note: "organisation · ROR"},
+	{Kind: "Entity", Label: "Retraction notice", Croid: "-6r9mTZHPsLt7qTUpHi2STPfnrIaUsbs", Note: "retraction notice · 10.1105/tpc.15.00595"},
+	{Kind: "Dataset", Label: "ROR 2.17", Croid: "YjK-YbgGERAeAntNFzsMz-Qw56BJfVeG", Note: "evidence source · is-funded-by"},
+	{Kind: "Dataset", Label: "Retraction Watch 2026-12-30", Croid: "uSDOh1Y7jYq5tgGC-aJSy0_xNG7k1SzB", Note: "evidence source · is-retracted-by"},
+}
+
+type homeView struct {
+	Examples []homeExample
+}
+
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	s.render(w, http.StatusOK, "home", nil)
+	s.render(w, http.StatusOK, "home", homeView{Examples: homeExamples})
 }
 
 func (s *Server) handleCroidRedirect(w http.ResponseWriter, r *http.Request) {

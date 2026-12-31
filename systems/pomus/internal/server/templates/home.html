@@ -32,6 +32,21 @@
 			</table>
 			<p><small>Each section is fetched from its service at request time; a section shows its own status when a service is unreachable.</small></p>
 		</section>
+
+		<section>
+			<h2>Test examples</h2>
+			<p>Pages exercising each CROID type and the relationships they carry:</p>
+			<table>
+				<tr><th>Type</th><th>Page</th><th>Shows</th></tr>
+				{{range .Examples}}
+				<tr>
+					<td>{{.Kind}}</td>
+					<td><a href="/croid/{{.Croid}}">{{if .Label}}{{.Label}} · {{end}}<code>{{.Croid}}</code></a></td>
+					<td>{{.Note}}</td>
+				</tr>
+				{{end}}
+			</table>
+		</section>
 	</main>
 	{{template "footer" .}}
 </body>
