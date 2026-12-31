@@ -203,6 +203,40 @@ func ingestParquetRor(ctx context.Context, tx *sql.Tx, path string, lg *slog.Log
 	return count, nil
 }
 
+// ingestParquetMemberInfo loads a member_info parquet file into the
+// member_info table with denormalized columns.
+func ingestParquetMemberInfo(ctx context.Context, tx *sql.Tx, path string, lg *slog.Logger) (int, error) {
+	if _, err := os.Stat(path); err != nil {
+		return 0, fmt.Errorf("parquet file %s: %w", path, err)
+	}
+
+	var count int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM read_parquet(?)`, path).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("count parquet %s: %w", path, err)
+	}
+
+	// Fulgora writes member_info parquet files with denormalized columns
+	// (id, primary_name, names, location, prefixes). The member id is stored
+	// as text: nauvis records carry their member as a string, and the member
+	// matching joins on that text form.
+	query := `
+		INSERT INTO member_info (record, member_id, primary_name, names)
+		SELECT
+			to_json(T),
+			CAST(T.id AS VARCHAR),
+			COALESCE(T.primary_name, ''),
+			COALESCE(CAST(T.names AS JSON), '[]'::JSON)
+		FROM read_parquet(?) AS T
+	`
+	if _, err := tx.ExecContext(ctx, query, path); err != nil {
+		return 0, fmt.Errorf("insert parquet member_info %s: %w", path, err)
+	}
+
+	lg.Info("ingested parquet member_info", "file", path, "rows", count)
+	return count, nil
+}
+
 // ingestParquetRetractionWatch loads a retractionwatch parquet file into the
 // retractionwatch table with denormalized columns.
 func ingestParquetRetractionWatch(ctx context.Context, tx *sql.Tx, path string, lg *slog.Logger) (int, error) {
@@ -351,6 +385,23 @@ func ensureRorTable(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// ensureMemberInfoTable ensures the member_info table exists with denormalized columns.
+func ensureMemberInfoTable(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS member_info (
+			record JSON,
+			member_id TEXT,
+			primary_name TEXT,
+			names JSON,
+			dataset_version TEXT,
+			dataset_croid TEXT
+		)
+	`); err != nil {
+		return fmt.Errorf("create member_info table: %w", err)
+	}
+	return nil
+}
+
 // ensureRetractionWatchTable ensures the retractionwatch table exists with denormalized columns.
 func ensureRetractionWatchTable(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `
@@ -407,6 +458,18 @@ func resetRorTable(ctx context.Context, tx *sql.Tx) error {
 		return fmt.Errorf("drop ror: %w", err)
 	}
 	return ensureRorTable(ctx, tx)
+}
+
+// resetMemberInfoTable ensures the member_info table exists with denormalized
+// columns and empties it.
+func resetMemberInfoTable(ctx context.Context, tx *sql.Tx) error {
+	if err := ensureMemberInfoTable(ctx, tx); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM `+quoted("member_info")); err != nil {
+		return fmt.Errorf("clear table member_info: %w", err)
+	}
+	return nil
 }
 
 // resetRetractionWatchTable ensures the retractionwatch table exists with
@@ -664,6 +727,41 @@ func runFulgora(ctx context.Context, store *fulgora.Store, outDir, outDB string,
 			}
 
 			if err := stampProvenance(ctx, tx, "retractionwatch", src.Version(), src.Croid()); err != nil {
+				return 0, err
+			}
+
+		case "member_info":
+			if err := resetMemberInfoTable(ctx, tx); err != nil {
+				return 0, fmt.Errorf("reset member_info table: %w", err)
+			}
+
+			if useParquet {
+				n, err := ingestParquetMemberInfo(ctx, tx, src.ParquetPath(), lg)
+				if err != nil {
+					return 0, fmt.Errorf("ingest member_info parquet: %w", err)
+				}
+				total += n
+			} else {
+				insertStmt, err := tx.PrepareContext(ctx, `
+					INSERT INTO member_info (record, member_id, primary_name, names)
+					VALUES (?,
+						json_extract_string(?, '$.id'),
+						json_extract_string(?, '$."primary-name"'),
+						COALESCE(CAST(json_extract(?, '$.names[*]') AS JSON), '[]'::JSON)
+					)
+				`)
+				if err != nil {
+					return 0, fmt.Errorf("prepare member_info insert: %w", err)
+				}
+				n, err := ingestFileDenormalized(ctx, insertStmt, src.OutputPath(), 4)
+				insertStmt.Close()
+				if err != nil {
+					return 0, fmt.Errorf("ingest member_info: %w", err)
+				}
+				total += n
+			}
+
+			if err := stampProvenance(ctx, tx, "member_info", src.Version(), src.Croid()); err != nil {
 				return 0, err
 			}
 

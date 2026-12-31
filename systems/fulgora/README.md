@@ -5,13 +5,14 @@ downloads datasets from external sources, standardizes them, stores them in a
 reproducible layout, and tracks their versions so other systems always know
 what the newest available version is.
 
-Currently two sources are implemented; each lives in its own package so new
+Currently three sources are implemented; each lives in its own package so new
 contributors can add a source without touching the others:
 
 | source              | upstream                                                        | version label        |
 |---------------------|-----------------------------------------------------------------|----------------------|
 | `ror`               | [ROR data dump](https://zenodo.org/communities/ror-data) (Zenodo) | `vX.X-...` -> `X.X` |
 | `retractionwatch`   | [Retraction Watch CSV](https://gitlab.com/crossref/retraction-watch-data) | commit date of the CSV |
+| `member_info`       | [Crossref member roster](https://api.crossref.org/members) (cursor-paginated REST API) | collection date (UTC) |
 
 ## Architecture
 
@@ -20,6 +21,7 @@ cmd: main.go            ->  fetch / status / serve
 internal/source         ->  the Source interface + shared download helper
 internal/source/ror     ->  ROR (Zenodo) source
 internal/source/retractionwatch -> Retraction Watch (GitLab) source
+internal/source/memberinfo -> Crossref member roster (cursor-paginated API) source
 internal/sources        ->  the registry: add a source here
 internal/collect        ->  the fetch workflow (check, download, process, record, mint CROID + entity CROIDs, export Parquet)
 internal/store          ->  the query/persistence layer

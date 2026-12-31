@@ -14,6 +14,7 @@ Vulcanus is a batch worker that reads output files from Nauvis and Fulgora (stor
 * **JSON Parquet Support:** When the `-parquet` flag is given, Vulcanus reads Parquet files via DuckDB's `read_parquet()` function, converting columns back to JSON via `to_json(row(*))` to preserve the existing table schema.
 * **Faithful Preservation:** Ingests raw JSON records verbatim into a `JSON` column in DuckDB — one row per record.
 * **Retraction Matching:** Optional `-match-retractions` flag rebuilds the `retractions` view, which pairs each Nauvis record with its `retractionwatch` notice on the paper's DOI.
+* **Member Matching:** Optional `-match-members` flag rebuilds the `member_records` view, which pairs each Nauvis record with the Crossref member its `member` id refers to in the `member_info` roster.
 * **ROR Matching:** Optional `-match-ror` flag runs ROR entity matching against nauvis records, finding matching funder and affiliation organizations.
 * **Table Reset:** Each run empties the target tables before re-inserting, so re-running replaces the previous snapshot rather than accumulating duplicates.
 
@@ -29,6 +30,7 @@ go run . \
   [-duckdb vulcanus.duckdb] \
   [-parquet] \
   [-match-retractions] \
+  [-match-members] \
   [-match-ror]
 ```
 
@@ -42,6 +44,7 @@ go run . \
 | `-duckdb` | `vulcanus.duckdb` | DuckDB database file to write |
 | `-parquet` | `false` | Read Parquet files instead of JSON |
 | `-match-retractions` | `false` | Run retractionwatch matching (rebuild the retraction views) after ingestion |
+| `-match-members` | `false` | Run member matching (rebuild the `member_records` view) after ingestion |
 | `-match-ror` | `false` | Run ROR matching after ingestion |
 
 ### Examples
@@ -55,18 +58,20 @@ go run . -nauvis-dir /data/nauvis -fulgora-dir /data/fulgora -duckdb vulcanus.du
 Ingest with Parquet files and run all matching:
 
 ```bash
-go run . -nauvis-dir /data/nauvis -fulgora-dir /data/fulgora -duckdb vulcanus.duckdb -parquet -match-retractions -match-ror
+go run . -nauvis-dir /data/nauvis -fulgora-dir /data/fulgora -duckdb vulcanus.duckdb -parquet -match-retractions -match-members -match-ror
 vulcanus: ingested 1234567 nauvis records into vulcanus.duckdb
 vulcanus: ingested 45678 fulgora records into vulcanus.duckdb
 vulcanus: retraction matching complete
+vulcanus: member matching complete
 vulcanus: ROR matching complete
 ```
 
 Run matching only (no ingestion):
 
 ```bash
-go run . -only match -duckdb vulcanus.duckdb -match-retractions -match-ror
+go run . -only match -duckdb vulcanus.duckdb -match-retractions -match-members -match-ror
 vulcanus: retraction matching complete
+vulcanus: member matching complete
 vulcanus: ROR matching complete
 ```
 
@@ -82,8 +87,9 @@ Vulcanus is designed for batch execution. It runs to completion and exits:
 2. Ingest Nauvis files (JSON or Parquet) into DuckDB `nauvis` table
 3. Ingest Fulgora files (JSON or Parquet) into DuckDB `<source>` tables
 4. If `-match-retractions`: rebuild retraction views
-5. If `-match-ror`: run ROR matching and write results
-6. Exit
+5. If `-match-members`: rebuild the member_records view
+6. If `-match-ror`: run ROR matching and write results
+7. Exit
 
 ## Dependencies
 

@@ -2,8 +2,9 @@
 // wrote out into a DuckDB database, into separate tables (Nauvis into a single
 // `nauvis` table, each Fulgora source into its own table). After ingestion it
 // can optionally run ROR matching against the nauvis records, retraction
-// matching between nauvis and retractionwatch records, or citation matching
-// of nauvis reference lists against the nauvis corpus.
+// matching between nauvis and retractionwatch records, member matching between
+// nauvis records and the member_info roster, or citation matching of nauvis
+// reference lists against the nauvis corpus.
 package main
 
 import (
@@ -33,6 +34,7 @@ func main() {
 		flag.String("duckdb", "vulcanus.duckdb", "path to the DuckDB database to write")
 	matchROR := flag.Bool("match-ror", false, "run ROR matching against nauvis records after ingestion")
 	matchRetractions := flag.Bool("match-retractions", false, "run retraction matching against nauvis records after ingestion")
+	matchMembers := flag.Bool("match-members", false, "run member matching (nauvis member ids against the member_info roster) after ingestion")
 	matchCitations := flag.Bool("match-citations", false, "run citation matching against nauvis records after ingestion")
 	useParquet := flag.Bool("parquet", false, "read parquet files instead of JSON")
 	flag.Parse()
@@ -85,6 +87,14 @@ func main() {
 			log.Fatalf("vulcanus: retraction matching: %v", err)
 		}
 		fmt.Printf("vulcanus: retraction matching complete\n")
+	}
+
+	// Optionally run member matching if requested.
+	if *matchMembers {
+		if err := ingest.RunMemberMatches(ctx, *outDB); err != nil {
+			log.Fatalf("vulcanus: member matching: %v", err)
+		}
+		fmt.Printf("vulcanus: member matching complete\n")
 	}
 
 	// Optionally run citation matching if requested.

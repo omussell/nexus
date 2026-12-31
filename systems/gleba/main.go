@@ -1,9 +1,10 @@
 // Command gleba computes statistics about the data the vulcanus system has
 // loaded into its DuckDB database — citation counts per article, record
-// volume per source, retractions, and ROR match coverage — and records them,
-// with the fingerprint of the database they were computed from, in its SQLite
-// registry. A statistic is stale when the database has changed since its last
-// run. With -serve it runs the HTTP statistics service instead of computing.
+// volume per source, retractions, ROR match coverage, and member
+// participation — and records them, with the fingerprint of the database they
+// were computed from, in its SQLite registry. A statistic is stale when the
+// database has changed since its last run. With -serve it runs the HTTP
+// statistics service instead of computing.
 package main
 
 import (
@@ -25,7 +26,7 @@ import (
 )
 
 // stats lists the statistic names -only accepts, besides "all".
-var stats = []string{"citations", "volume", "retractions", "ror-match"}
+var stats = []string{"citations", "volume", "retractions", "ror-match", "participation"}
 
 const defaultAddr = ":8091"
 
@@ -35,7 +36,7 @@ func main() {
 
 	duckdbPath := flag.String("duckdb", "vulcanus.duckdb", "path to the vulcanus DuckDB database (read)")
 	dbPath := flag.String("db", "gleba.db", "path to the gleba SQLite registry")
-	only := flag.String("only", "all", "which statistics to compute: citations, volume, retractions, ror-match, or all")
+	only := flag.String("only", "all", "which statistics to compute: citations, volume, retractions, ror-match, participation, or all")
 	check := flag.Bool("check", false, "report which statistics are stale without computing")
 	serve := flag.Bool("serve", false, "run the HTTP statistics service instead of computing")
 	addr := flag.String("addr", envOr("GLEBA_ADDR", defaultAddr), "listen address for -serve (host:port)")
@@ -143,7 +144,7 @@ func selectStats(only string) ([]string, error) {
 			return []string{only}, nil
 		}
 	}
-	return nil, fmt.Errorf("-only must be one of citations, volume, retractions, ror-match, all (got %q)", only)
+	return nil, fmt.Errorf("-only must be one of citations, volume, retractions, ror-match, participation, all (got %q)", only)
 }
 
 // checkStale reports, for each selected statistic, whether it is stale
@@ -251,6 +252,37 @@ func compute(ctx context.Context, src *vulcanus.Store, st *store.Store, stat, fi
 				m.Kind, m.Matches, m.Items, m.AvgConfidence)
 		}
 		if err := st.FinishRun(ctx, runID, int64(len(ms))); err != nil {
+			return err
+		}
+
+	case "participation":
+		// Refresh the member roster from the vulcanus member_info data so
+		// reports can name members; when the roster has not been ingested the
+		// cached names stay in use.
+		roster, ok, err := src.Members(ctx)
+		if err != nil {
+			return err
+		}
+		if ok {
+			if err := st.ReplaceMembers(ctx, roster); err != nil {
+				return err
+			}
+		} else {
+			lg.Warn("vulcanus has no member_info table, keeping cached member names")
+		}
+		recs, err := src.Participation(ctx)
+		if err != nil {
+			return err
+		}
+		if err := st.ReplaceParticipation(ctx, runID, recs, time.Now().UTC().Year()); err != nil {
+			return err
+		}
+		membersSeen := map[int64]struct{}{}
+		for _, r := range recs {
+			membersSeen[r.Member] = struct{}{}
+		}
+		fmt.Printf("gleba: participation: %d members, %d records\n", len(membersSeen), len(recs))
+		if err := st.FinishRun(ctx, runID, int64(len(recs))); err != nil {
 			return err
 		}
 	}

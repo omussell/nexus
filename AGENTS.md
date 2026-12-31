@@ -9,7 +9,7 @@ NEXUS is a prototype monorepo linking metadata from journals, articles, books, a
 | System | Purpose |
 |---|---|
 | `nauvis` | Downloads/indexes Crossref `.json.gz` into SQLite; preserves byte-for-byte fidelity; uses workers with `MaxOpenConns(1)` + WAL mode |
-| `fulgora` | Downloads/standardizes datasets (ROR, Retraction Watch); tracks versions in SQLite; provides HTTP discovery |
+| `fulgora` | Downloads/standardizes datasets (ROR, Retraction Watch, Crossref member roster); tracks versions in SQLite; provides HTTP discovery |
 | `croid` | HTTP service minting/serving CROID strings (URL-safe 32-char) |
 | `vulcanus` | Ingests/Nauvis+Fulgora data into DuckDB; performs citation/funder matching to enrich metadata |
 | `gleba` | Tracks data statistics (citation counts) and provides metrics/patterns |

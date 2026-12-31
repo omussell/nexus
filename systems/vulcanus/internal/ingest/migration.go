@@ -20,6 +20,9 @@ func migrateSchema(ctx context.Context, tx *sql.Tx) error {
 	if err := migrateRetractionWatch(ctx, tx); err != nil {
 		return fmt.Errorf("migrate retractionwatch: %w", err)
 	}
+	if err := migrateMemberInfo(ctx, tx); err != nil {
+		return fmt.Errorf("migrate member_info: %w", err)
+	}
 	return nil
 }
 
@@ -180,6 +183,44 @@ func migrateRetractionWatch(ctx context.Context, tx *sql.Tx) error {
 		WHERE original_paper_doi IS NULL
 	`); err != nil {
 		return fmt.Errorf("backfill retractionwatch: %w", err)
+	}
+	return nil
+}
+
+func migrateMemberInfo(ctx context.Context, tx *sql.Tx) error {
+	if !tableExists(ctx, tx, "member_info") {
+		return nil
+	}
+
+	if err := addColumn(ctx, tx, "member_info", "member_id TEXT"); err != nil {
+		return err
+	}
+	if err := addColumn(ctx, tx, "member_info", "primary_name TEXT"); err != nil {
+		return err
+	}
+	if err := addColumn(ctx, tx, "member_info", "names JSON"); err != nil {
+		return err
+	}
+	// Dataset provenance columns: stampProvenance fills these on ingest; they
+	// exist here so tables from before provenance stamping still work.
+	if err := addColumn(ctx, tx, "member_info", "dataset_version TEXT"); err != nil {
+		return err
+	}
+	if err := addColumn(ctx, tx, "member_info", "dataset_croid TEXT"); err != nil {
+		return err
+	}
+
+	// Back-fill from existing record column. The member id is a JSON number
+	// in the record; json_extract_string renders it as text so it matches the
+	// string member id carried in nauvis records.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE member_info
+		SET member_id = json_extract_string(record, '$.id'),
+			primary_name = json_extract_string(record, '$."primary-name"'),
+			names = COALESCE(CAST(json_extract(record, '$.names[*]') AS JSON), '[]'::JSON)
+		WHERE member_id IS NULL
+	`); err != nil {
+		return fmt.Errorf("backfill member_info: %w", err)
 	}
 	return nil
 }

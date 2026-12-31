@@ -145,3 +145,71 @@ func TestIngestParquetRetractionWatch(t *testing.T) {
 		t.Errorf("null original_paper_doi = %q, want ''", nullOrig)
 	}
 }
+
+func TestIngestParquetMemberInfo(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	dbPath := filepath.Join(tmp, "test.duckdb")
+	pqPath := filepath.Join(tmp, "member_info.parquet")
+
+	db, err := openDuckDB(dbPath)
+	if err != nil {
+		t.Fatalf("openDuckDB: %v", err)
+	}
+	defer db.Close()
+
+	// Build a parquet file with fulgora's member_info schema, including a row
+	// with NULL primary_name and NULL names.
+	_, err = db.ExecContext(ctx, `
+		COPY (
+			SELECT 2895 AS id, 'Elsevier' AS primary_name,
+				['Elsevier', 'RELX'] AS names
+			UNION ALL
+			SELECT 1, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR[])
+		) TO '`+pqPath+`' (FORMAT PARQUET)`)
+	if err != nil {
+		t.Fatalf("write parquet: %v", err)
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if err := ensureMemberInfoTable(ctx, tx); err != nil {
+		t.Fatalf("ensureMemberInfoTable: %v", err)
+	}
+	n, err := ingestParquetMemberInfo(ctx, tx, pqPath, testLogger())
+	if err != nil {
+		t.Fatalf("ingestParquetMemberInfo: %v", err)
+	}
+	if n != 2 {
+		t.Errorf("rows = %d, want 2", n)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	// The member id must be stored as text so it matches the string member id
+	// carried in nauvis records.
+	var memberID, name string
+	var nameCount int
+	if err := db.QueryRowContext(ctx,
+		`SELECT member_id, primary_name, json_array_length(names) FROM member_info WHERE member_id = '2895'`).
+		Scan(&memberID, &name, &nameCount); err != nil {
+		t.Fatalf("query member_info: %v", err)
+	}
+	if memberID != "2895" || name != "Elsevier" || nameCount != 2 {
+		t.Errorf("member_id/name/names = %q/%q/%d, want 2895/Elsevier/2", memberID, name, nameCount)
+	}
+
+	var nullName string
+	var nullNames int
+	if err := db.QueryRowContext(ctx,
+		`SELECT primary_name, json_array_length(names) FROM member_info WHERE member_id = '1'`).
+		Scan(&nullName, &nullNames); err != nil {
+		t.Fatalf("query member_info null row: %v", err)
+	}
+	if nullName != "" || nullNames != 0 {
+		t.Errorf("null row = %q/names=%d, want ''/0", nullName, nullNames)
+	}
+}

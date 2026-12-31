@@ -23,6 +23,7 @@ import (
 	"sort"
 
 	"github.com/nexus/fulgora/internal/source"
+	"github.com/nexus/fulgora/internal/source/memberinfo"
 	"github.com/nexus/fulgora/internal/source/retractionwatch"
 	"github.com/nexus/fulgora/internal/source/ror"
 )
@@ -30,6 +31,7 @@ import (
 var registry = map[string]func() source.Source{
 	"ror":             func() source.Source { return ror.New() },
 	"retractionwatch": func() source.Source { return retractionwatch.New() },
+	"member_info":     func() source.Source { return memberinfo.New() },
 }
 
 // All returns the names of every registered source, sorted alphabetically.

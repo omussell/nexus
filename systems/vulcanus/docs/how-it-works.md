@@ -30,6 +30,10 @@ the Nauvis and retractionwatch tables:
 The views are only built when the `-match-retractions` flag is given and are a
 projection over the loaded tables — they never copy data.
 
+Vulcanus can also match the member id each Nauvis record carries (`record.member`)
+against the `member_info` roster, building a `member_records` view (`-match-members`)
+that exposes each record next to its member's id and primary name.
+
 The ROR matching (`-match-ror`) extracts DOI, funder names, and affiliation names
 from the `nauvis` records, matches them against the ROR database in DuckDB using
 a parallel worker pool, and writes results to `ror_funder_matches` and
@@ -124,7 +128,7 @@ if it does not exist. `resetTable(ctx, tx, name)` calls `ensureTable` and then
 Both use `quoted(name)` to safely embed table names in SQL — wrapping in double
 quotes and escaping embedded quotes.
 
-### 3. Matching — `internal/ingest/retractions.go`, `internal/ingest/ror_matches.go` and `internal/ingest/citation_matches.go`
+### 3. Matching — `internal/ingest/retractions.go`, `internal/ingest/member_matches.go`, `internal/ingest/ror_matches.go` and `internal/ingest/citation_matches.go`
 
 #### Retraction matching (`RunRetractionMatches`)
 
@@ -145,6 +149,27 @@ JOIN retractionwatch AS r
 
 The view is a no-op if either `nauvis` or `retractionwatch` table is absent,
 so providers can be ingested at different times.
+
+#### Member matching (`RunMemberMatches`)
+
+When `-match-members` is set, Vulcanus rebuilds the `member_records` view:
+
+**`member_records` view** — joins Nauvis against member_info on the member id:
+```sql
+CREATE OR REPLACE VIEW member_records AS
+SELECT
+    n.record AS nauvis_record,
+    n.doi,
+    m.member_id,
+    m.primary_name AS member_name
+FROM nauvis AS n
+JOIN member_info AS m
+  ON json_extract_string(n.record, '$.member') = m.member_id
+```
+
+Records whose `member` field is absent, or whose member id is not in the roster,
+drop out of the inner join. The view is a no-op if either `nauvis` or
+`member_info` table is absent, so providers can be ingested at different times.
 
 #### ROR matching (`RunRORMatches`)
 
@@ -203,6 +228,7 @@ matching carries, derived from matching across the full dataset).
 -parquet        Read Parquet files instead of JSON (default false)
 -match-ror      Run ROR matching after ingestion (default false)
 -match-retractions Run retraction matching after ingestion (default false)
+-match-members  Run member matching after ingestion (default false)
 -match-citations Run citation matching after ingestion (default false)
 ```
 
@@ -213,9 +239,10 @@ Flow:
 4. If `-only` includes nauvis: open the Nauvis store, ingest files into DuckDB.
 5. If `-only` includes fulgora: open the Fulgora store, ingest files into DuckDB.
 6. If `-match-retractions`: rebuild the `retractions` view.
-7. If `-match-ror`: run ROR matching against nauvis records.
-8. If `-match-citations`: run citation matching against nauvis records.
-9. Exit.
+7. If `-match-members`: rebuild the `member_records` view.
+8. If `-match-ror`: run ROR matching against nauvis records.
+9. If `-match-citations`: run citation matching against nauvis records.
+10. Exit.
 
 ## The database
 
@@ -243,9 +270,13 @@ that sits on the same Nauvis↔retractionwatch `JOIN`:
 | `retractions` | `nauvis_record` | JSON | the full Nauvis record (Crossref item) |
 | | `retractionwatch_record` | JSON | the full retractionwatch record |
 | | `matched_doi` | VARCHAR | the DOI that linked the two (Nauvis's `DOI`) |
+| `member_records` | `nauvis_record` | JSON | the full Nauvis record (Crossref item) |
+| | `doi` | VARCHAR | the record's DOI |
+| | `member_id` | VARCHAR | the member id the record carries |
+| | `member_name` | VARCHAR | the member's primary name from the roster |
 
 Each Fulgora source gets its own table. Denormalized columns are added to the
-`ror` and `retractionwatch` tables for efficient querying.
+`ror`, `retractionwatch`, and `member_info` tables for efficient querying.
 
 The ROR matching tables (`-match-ror`) hold structured match results:
 
@@ -268,7 +299,7 @@ accumulating duplicates.
 ## Running Vulcanus
 
 ```bash
-go run . [-only all|nauvis|fulgora|match] [-nauvis-dir path] [-fulgora-dir path] [-duckdb vulcanus.duckdb] [-parquet] [-match-retractions] [-match-ror] [-match-citations]
+go run . [-only all|nauvis|fulgora|match] [-nauvis-dir path] [-fulgora-dir path] [-duckdb vulcanus.duckdb] [-parquet] [-match-retractions] [-match-members] [-match-ror] [-match-citations]
 ```
 
 | flag | default | meaning |

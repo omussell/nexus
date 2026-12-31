@@ -54,6 +54,7 @@ the others:
 |-------------------|-----------------------------------------------------------------|------------------------|----------------------------------------------|
 | `ror`             | [ROR data dump](https://zenodo.org/communities/ror-data) (Zenodo) | `vX.X-...` -> `X.X`    | `output/ror-<version>.json` (NDJSON)         |
 | `retractionwatch` | [Retraction Watch CSV](https://gitlab.com/crossref/retraction-watch-data) (GitLab) | commit date of the CSV | `output/retractionwatch-<date>.json` (NDJSON) |
+| `member_info`     | [Crossref member roster](https://api.crossref.org/members) (cursor-paginated REST API) | collection date (UTC) | `output/member_info-<date>.json` (NDJSON) |
 
 Each source implements the `Source` interface defined in
 `internal/source/source.go`:
