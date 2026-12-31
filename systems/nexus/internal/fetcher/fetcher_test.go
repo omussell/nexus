@@ -28,7 +28,7 @@ func openDuckDB(t *testing.T, path string) *sql.DB {
 
 func openSQLiteDB(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	conn, err := sql.Open("sqlite", "file:"+path+"?_fk=1&_busy_timeout=5000")
+	conn, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}

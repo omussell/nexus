@@ -39,8 +39,8 @@ func New(ctx context.Context, dbPath, root string, logf func(format string, args
 		return nil, errors.New("server: empty database path")
 	}
 
-	// _fk enables foreign keys; _busy_timeout waits up to 5s for the write lock.
-	dsn := "file:" + dbPath + "?_fk=1&_busy_timeout=5000"
+	// modernc.org/sqlite needs _pragma= syntax: foreign keys on, 5s busy timeout.
+	dsn := "file:" + dbPath + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 	conn, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

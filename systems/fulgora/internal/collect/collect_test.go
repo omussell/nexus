@@ -52,7 +52,7 @@ func (f *fakeSource) ConvertParquet(data []byte) ([]byte, error) {
 
 func openStore(t *testing.T) *store.Store {
 	t.Helper()
-	conn, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "c.db")+"?_fk=1&_busy_timeout=5000")
+	conn, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "c.db")+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

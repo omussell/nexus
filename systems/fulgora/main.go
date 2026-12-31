@@ -85,7 +85,7 @@ func openStore(ctx context.Context, dbPath string) (*store.Store, func() error, 
 	if strings.TrimSpace(dbPath) == "" {
 		return nil, nil, errors.New("empty database path")
 	}
-	dsn := "file:" + dbPath + "?_fk=1&_busy_timeout=5000"
+	dsn := "file:" + dbPath + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 	conn, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, nil, err

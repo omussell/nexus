@@ -42,7 +42,10 @@ type Store struct {
 	q *db.Queries
 }
 
-// New builds a Store over the given sqlc Queries handle.
+// ErrInvalidIdentity reports that a required identity field was empty. The
+// HTTP layer maps it to 400; any other Create error is a server fault (500).
+var ErrInvalidIdentity = errors.New("store: invalid identity")
+
 // New builds a Store over the given sqlc Queries handle.
 func New(q *db.Queries) *Store {
 	return &Store{q: q}
@@ -67,13 +70,13 @@ func (s *Store) GetByCroid(ctx context.Context, c string) (Record, error) {
 // and returns it, so every caller observes the same CROID.
 func (s *Store) Create(ctx context.Context, id Identity) (Record, error) {
 	if strings.TrimSpace(id.CroType) == "" {
-		return Record{}, errors.New("store: cro_type is required")
+		return Record{}, fmt.Errorf("%w: cro_type is required", ErrInvalidIdentity)
 	}
 	if strings.TrimSpace(id.System) == "" {
-		return Record{}, errors.New("store: system is required")
+		return Record{}, fmt.Errorf("%w: system is required", ErrInvalidIdentity)
 	}
 	if strings.TrimSpace(id.CroValue) == "" {
-		return Record{}, errors.New("store: cro_value is required")
+		return Record{}, fmt.Errorf("%w: cro_value is required", ErrInvalidIdentity)
 	}
 
 	// Fast path: an identity already has a CROID.

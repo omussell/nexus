@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nexus/croid/internal/server"
 	"flag"
+	"github.com/nexus/croid/internal/server"
 )
 
 // runGenerate handles the --generate mode.
