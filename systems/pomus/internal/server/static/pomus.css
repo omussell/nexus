@@ -144,11 +144,6 @@ h2.croid-sub {
   margin-top: 0.25rem;
   font-size: 1.1rem;
   font-weight: 400;
-  color: var(--pomus-secondary-color);
-}
-
-h2.croid-sub a {
-  color: inherit;
 }
 
 *:first-child {
