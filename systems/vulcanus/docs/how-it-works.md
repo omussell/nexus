@@ -32,7 +32,8 @@ projection over the loaded tables — they never copy data.
 
 Vulcanus can also match the member id each Nauvis record carries (`record.member`)
 against the `member_info` roster, building a `member_records` view (`-match-members`)
-that exposes each record next to its member's id and primary name.
+that exposes each record next to its member's id and primary name, and a
+`member_work_matches` table with the same join plus member_info provenance.
 
 The ROR matching (`-match-ror`) extracts DOI, funder names, and affiliation names
 from the `nauvis` records, matches them against the ROR database in DuckDB using
@@ -152,7 +153,8 @@ so providers can be ingested at different times.
 
 #### Member matching (`RunMemberMatches`)
 
-When `-match-members` is set, Vulcanus rebuilds the `member_records` view:
+When `-match-members` is set, Vulcanus rebuilds the `member_records` view and
+the `member_work_matches` table:
 
 **`member_records` view** — joins Nauvis against member_info on the member id:
 ```sql
@@ -167,9 +169,24 @@ JOIN member_info AS m
   ON json_extract_string(n.record, '$.member') = m.member_id
 ```
 
+**`member_work_matches` table** — the same join materialised, with the
+member_info dataset provenance stamped on every row, so downstream systems
+(Nexus) can build member↔work relationships with evidence:
+
+```sql
+CREATE TABLE member_work_matches (
+    nauvis_item_doi  TEXT,
+    member_id        TEXT,
+    member_name      TEXT,
+    dataset_version  TEXT,
+    dataset_croid    TEXT
+)
+```
+
 Records whose `member` field is absent, or whose member id is not in the roster,
-drop out of the inner join. The view is a no-op if either `nauvis` or
+drop out of the inner join. Both are no-ops if either `nauvis` or
 `member_info` table is absent, so providers can be ingested at different times.
+The table is dropped and recreated on each run so results are idempotent.
 
 #### ROR matching (`RunRORMatches`)
 
@@ -239,7 +256,7 @@ Flow:
 4. If `-only` includes nauvis: open the Nauvis store, ingest files into DuckDB.
 5. If `-only` includes fulgora: open the Fulgora store, ingest files into DuckDB.
 6. If `-match-retractions`: rebuild the `retractions` view.
-7. If `-match-members`: rebuild the `member_records` view.
+7. If `-match-members`: rebuild the `member_records` view and the `member_work_matches` table.
 8. If `-match-ror`: run ROR matching against nauvis records.
 9. If `-match-citations`: run citation matching against nauvis records.
 10. Exit.

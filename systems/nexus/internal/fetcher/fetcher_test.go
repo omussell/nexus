@@ -772,3 +772,138 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		}
 	})
 }
+
+// Member identifiers for TestRunGeneratesMemberRelationships: the fulgora
+// entity CROID of roster member '140' and the evidence JSON the member_info
+// dataset provenance produces.
+const (
+	memberCroid    = "fulgora_membe_croidxxxxxxxxxxxxxxx"
+	memberEvidence = `{"source":"member_info","dataset_version":"2026-12-31","dataset_croid":"fulgora_member_croidxxxxxxxxxxxxxx"}`
+)
+
+func TestRunGeneratesMemberRelationships(t *testing.T) {
+	t.Run("member deposits a work", func(t *testing.T) {
+		tmpDir := t.TempDir()
+
+		vulcanusPath := filepath.Join(tmpDir, "vulcanus.duckdb")
+		fulgoraPath := filepath.Join(tmpDir, "fulgora.db")
+		nexusPath := filepath.Join(tmpDir, "nexus.db")
+
+		vulcanusDB := openDuckDB(t, vulcanusPath)
+		_, err := vulcanusDB.Exec(`
+			CREATE TABLE nauvis (record JSON, croid TEXT, doi TEXT);
+			CREATE TABLE member_work_matches (
+				nauvis_item_doi TEXT,
+				member_id TEXT,
+				member_name TEXT,
+				dataset_version TEXT,
+				dataset_croid TEXT
+			);
+			INSERT INTO nauvis (croid, doi, record) VALUES ('nauvis1croidxxxxxxxxxxxxxxxxxxxxxx', '10.1/test', '{}');
+			INSERT INTO member_work_matches (nauvis_item_doi, member_id, member_name, dataset_version, dataset_croid) VALUES
+				('10.1/test', '140', 'Emerald', '2026-12-31', 'fulgora_member_croidxxxxxxxxxxxxxx');
+		`)
+		if err != nil {
+			t.Fatalf("create tables: %v", err)
+		}
+
+		fulgoraDB := openSQLiteDB(t, fulgoraPath)
+		_, err = fulgoraDB.Exec(`
+			CREATE TABLE entities (
+				source TEXT NOT NULL,
+				entity_id TEXT NOT NULL,
+				croid TEXT NOT NULL,
+				created_at TEXT NOT NULL,
+				PRIMARY KEY (source, entity_id)
+			);
+			INSERT INTO entities (source, entity_id, croid, created_at) VALUES ('member_info', '140', 'fulgora_membe_croidxxxxxxxxxxxxxxx', '2024-01-01T00:00:00Z');
+		`)
+		if err != nil {
+			t.Fatalf("insert fulgora: %v", err)
+		}
+
+		nexusStore := openNexusStore(t, nexusPath)
+
+		ctx := context.Background()
+		_ = vulcanusDB.Close()
+		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
+			t.Fatalf("fetcher.Run: %v", err)
+		}
+
+		all, err := nexusStore.ListAll(ctx)
+		if err != nil {
+			t.Fatalf("ListAll: %v", err)
+		}
+		if len(all) != 2 {
+			t.Fatalf("expected 2 relationships, got %d", len(all))
+		}
+		for _, r := range all {
+			switch r.Relationship {
+			case "is-deposited-by":
+				if r.Source != "nauvis1croidxxxxxxxxxxxxxxxxxxxxxx" || r.Target != memberCroid {
+					t.Fatalf("is-deposited-by = %q → %q, want work → member", r.Source, r.Target)
+				}
+			case "deposits":
+				if r.Source != memberCroid || r.Target != "nauvis1croidxxxxxxxxxxxxxxxxxxxxxx" {
+					t.Fatalf("deposits = %q → %q, want member → work", r.Source, r.Target)
+				}
+			default:
+				t.Fatalf("unexpected relationship %q", r.Relationship)
+			}
+			if r.Evidence != memberEvidence {
+				t.Fatalf("%s evidence = %q, want %q", r.Relationship, r.Evidence, memberEvidence)
+			}
+		}
+	})
+
+	t.Run("member id without an entity croid is skipped", func(t *testing.T) {
+		tmpDir := t.TempDir()
+
+		vulcanusPath := filepath.Join(tmpDir, "vulcanus.duckdb")
+		fulgoraPath := filepath.Join(tmpDir, "fulgora.db")
+		nexusPath := filepath.Join(tmpDir, "nexus.db")
+
+		vulcanusDB := openDuckDB(t, vulcanusPath)
+		_, err := vulcanusDB.Exec(`
+			CREATE TABLE nauvis (record JSON, croid TEXT, doi TEXT);
+			CREATE TABLE member_work_matches (nauvis_item_doi TEXT, member_id TEXT, member_name TEXT);
+			INSERT INTO nauvis (croid, doi, record) VALUES ('nauvis1croidxxxxxxxxxxxxxxxxxxxxxx', '10.1/test', '{}');
+			INSERT INTO member_work_matches (nauvis_item_doi, member_id, member_name) VALUES ('10.1/test', '999999', 'Unknown');
+		`)
+		if err != nil {
+			t.Fatalf("create tables: %v", err)
+		}
+
+		// Fulgora has the member_info dataset but no entity for member 999999.
+		fulgoraDB := openSQLiteDB(t, fulgoraPath)
+		_, err = fulgoraDB.Exec(`
+			CREATE TABLE entities (
+				source TEXT NOT NULL,
+				entity_id TEXT NOT NULL,
+				croid TEXT NOT NULL,
+				created_at TEXT NOT NULL,
+				PRIMARY KEY (source, entity_id)
+			);
+			INSERT INTO entities (source, entity_id, croid, created_at) VALUES ('member_info', '140', 'fulgora_membe_croidxxxxxxxxxxxxxxx', '2024-01-01T00:00:00Z');
+		`)
+		if err != nil {
+			t.Fatalf("insert fulgora: %v", err)
+		}
+
+		nexusStore := openNexusStore(t, nexusPath)
+
+		ctx := context.Background()
+		_ = vulcanusDB.Close()
+		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
+			t.Fatalf("fetcher.Run: %v", err)
+		}
+
+		all, err := nexusStore.ListAll(ctx)
+		if err != nil {
+			t.Fatalf("ListAll: %v", err)
+		}
+		if len(all) != 0 {
+			t.Fatalf("expected 0 relationships, got %d", len(all))
+		}
+	})
+}

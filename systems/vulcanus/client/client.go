@@ -288,6 +288,27 @@ func (c *Client) AllROROrgs(ctx context.Context) ([]ROROrg, error) {
 	return orgs, rows.Err()
 }
 
+// --- member_info table ---
+
+// Member holds one row from the member_info table: the roster record plus
+// the denormalized member id and primary name.
+type Member struct {
+	Record string // full roster JSON
+	ID     string
+	Name   string
+}
+
+// MemberByID returns the roster record for a member id, or sql.ErrNoRows if
+// the member is not in the roster.
+func (c *Client) MemberByID(ctx context.Context, memberID string) (Member, error) {
+	var m Member
+	err := c.db.QueryRowContext(ctx, `
+		SELECT CAST(record AS VARCHAR), member_id, COALESCE(primary_name, '')
+		FROM member_info WHERE member_id = ?
+	`, memberID).Scan(&m.Record, &m.ID, &m.Name)
+	return m, err
+}
+
 // --- RetractionWatch table ---
 
 // RetractionRecord holds one row from the retractionwatch table.

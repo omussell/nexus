@@ -1,9 +1,10 @@
 // Package fetcher reads matched data from Vulcanus's DuckDB and entity CROIDs
 // from Fulgora's SQLite registry, then generates relationship records for
 // Nexus: nauvis items linked to the entity CROIDs (ROR organizations for
-// funding and affiliations, retraction notices for retractions) they relate
-// to. Each relationship records as evidence which fulgora dataset the match
-// was derived from, when Vulcanus stamped that provenance onto its tables.
+// funding and affiliations, retraction notices for retractions, roster
+// members for deposits) they relate to. Each relationship records as evidence
+// which fulgora dataset the match was derived from, when Vulcanus stamped
+// that provenance onto its tables.
 package fetcher
 
 import (
@@ -53,6 +54,7 @@ type NauvisItemMatches struct {
 	funderCroids     map[string]provenance // ROR organizations funding the item
 	affilCroids      map[string]provenance // ROR organizations the item is affiliated with
 	retractionCroids map[string]provenance // retraction notices retracting the item
+	memberCroids     map[string]provenance // roster members depositing the item
 }
 
 // Run reads matching data from the DuckDB at vulcanusDBPath and the Fulgora
@@ -68,6 +70,8 @@ type NauvisItemMatches struct {
 //   - "ror_affiliation" — nauvis item → ROR organization entity (affiliation matching)
 //   - "is-retracted-by" — nauvis item → retraction notice entity
 //   - "retracts"        — retraction notice entity → nauvis item
+//   - "is-deposited-by" — nauvis item → roster member entity (member matching)
+//   - "deposits"        — roster member entity → nauvis item
 //
 // Each relationship records, as evidence, which fulgora dataset the match was
 // derived from (source, version, and the dataset CROID), when Vulcanus stamped
@@ -112,10 +116,17 @@ func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *
 		return fmt.Errorf("query retraction entity croids: %w", err)
 	}
 
+	// Collect roster member entity croids keyed by member id.
+	memberEntityCroids, err := queryEntityCroids(ctx, fulgoraDB, "member_info")
+	if err != nil {
+		return fmt.Errorf("query member entity croids: %w", err)
+	}
+
 	// Collect matching triplets: nauvis DOI → relationship kinds.
 	nauvisItemMatchesMap := make(map[string]*NauvisItemMatches)
 	unresolvedRorIDs := 0
 	unresolvedRetrDois := 0
+	unresolvedMemberIDs := 0
 
 	// ROR funder matches.
 	if len(rorEntityCroids) > 0 {
@@ -142,6 +153,16 @@ func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *
 			return fmt.Errorf("collect retraction matches: %w", err)
 		}
 		unresolvedRetrDois += n
+	}
+
+	// Member matches. Skipped when vulcanus has not run member matching yet:
+	// the match table simply does not exist.
+	if len(memberEntityCroids) > 0 && hasTable(ctx, vulcanusDB, "member_work_matches") {
+		n, err := collectMemberMatches(ctx, vulcanusDB, nauvisCroids, memberEntityCroids, nauvisItemMatchesMap)
+		if err != nil {
+			return fmt.Errorf("collect member matches: %w", err)
+		}
+		unresolvedMemberIDs += n
 	}
 
 	// Insert relationships.
@@ -194,6 +215,22 @@ func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *
 			totalInserted += ins
 			totalSkipped += skip
 		}
+
+		for memberCroid, prov := range m.memberCroids {
+			ins, skip, err := insertIfNew(ctx, nexusStore, croid, memberCroid, "is-deposited-by", prov.evidence())
+			if err != nil {
+				return fmt.Errorf("insert is-deposited-by %s: %w", croid, err)
+			}
+			totalInserted += ins
+			totalSkipped += skip
+
+			ins, skip, err = insertIfNew(ctx, nexusStore, memberCroid, croid, "deposits", prov.evidence())
+			if err != nil {
+				return fmt.Errorf("insert deposits %s: %w", croid, err)
+			}
+			totalInserted += ins
+			totalSkipped += skip
+		}
 	}
 
 	lg.Info("producer: done",
@@ -201,7 +238,8 @@ func Run(ctx context.Context, vulcanusDBPath, fulgoraDBPath string, nexusStore *
 		"skipped", totalSkipped,
 		"nauvis_items", len(nauvisItemMatchesMap),
 		"unresolved_ror_ids", unresolvedRorIDs,
-		"unresolved_retraction_dois", unresolvedRetrDois)
+		"unresolved_retraction_dois", unresolvedRetrDois,
+		"unresolved_member_ids", unresolvedMemberIDs)
 
 	return nil
 }
@@ -390,6 +428,64 @@ func collectRetractionMatches(ctx context.Context, db *sql.DB, nauvisCroids map[
 		m.retractionCroids[noticeCroid] = provenance{source: "retractionwatch", version: version, croid: croid}
 	}
 	return unresolved, rows.Err()
+}
+
+// collectMemberMatches finds all (nauvis item DOI, roster member CROID) pairs
+// and records them in out, together with the member_info dataset provenance
+// vulcanus stamped on the match. It returns the number of matches whose member
+// id has no entity CROID; those are skipped.
+func collectMemberMatches(ctx context.Context, db *sql.DB, nauvisCroids map[string]string, memberEntityCroids map[string]string, out map[string]*NauvisItemMatches) (int, error) {
+	prov := hasProvenanceColumns(ctx, db, "member_work_matches")
+	q := `SELECT DISTINCT nauvis_item_doi, member_id FROM member_work_matches`
+	if prov {
+		q = `SELECT DISTINCT nauvis_item_doi, member_id, COALESCE(dataset_version, ''), COALESCE(dataset_croid, '') FROM member_work_matches`
+	}
+	rows, err := db.QueryContext(ctx, q)
+	if err != nil {
+		return 0, fmt.Errorf("query member_work_matches: %w", err)
+	}
+	defer rows.Close()
+
+	unresolved := 0
+	for rows.Next() {
+		var doi, memberID, version, croid string
+		scan := []any{&doi, &memberID}
+		if prov {
+			scan = append(scan, &version, &croid)
+		}
+		if err := rows.Scan(scan...); err != nil {
+			return 0, fmt.Errorf("scan member row: %w", err)
+		}
+		normalizedDoi := pid.Normalize(doi)
+		if _, ok := nauvisCroids[normalizedDoi]; !ok {
+			continue
+		}
+		memberCroid, ok := memberEntityCroids[memberID]
+		if !ok {
+			unresolved++
+			continue
+		}
+		m := out[normalizedDoi]
+		if m == nil {
+			m = &NauvisItemMatches{}
+			out[normalizedDoi] = m
+		}
+		if m.memberCroids == nil {
+			m.memberCroids = make(map[string]provenance)
+		}
+		m.memberCroids[memberCroid] = provenance{source: "member_info", version: version, croid: croid}
+	}
+	return unresolved, rows.Err()
+}
+
+// hasTable reports whether table exists in the main schema of the main
+// (non-temporary) DuckDB database.
+func hasTable(ctx context.Context, db *sql.DB, table string) bool {
+	var count int
+	err := db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM duckdb_tables()
+		 WHERE table_name = ? AND temporary = false AND schema_name = 'main'`, table).Scan(&count)
+	return err == nil && count > 0
 }
 
 // hasProvenanceColumns reports whether table carries the dataset_version and

@@ -221,6 +221,8 @@ func TestHandleCroid_ReciprocalSuppression(t *testing.T) {
 
 	article := "testcroidaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	org := "testcroidbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	work := "testcroidcccccccccccccccccccccccccc"
+	member := "testcroiddddddddddddddddddddddddddd"
 
 	// The fact "the article is funded by the org" is stored as a pair.
 	if _, _, err := st.Insert(ctx, store.Relationship{Source: article, Target: org, Relationship: "is-funded-by"}); err != nil {
@@ -232,6 +234,13 @@ func TestHandleCroid_ReciprocalSuppression(t *testing.T) {
 	// A one-directional relationship.
 	if _, _, err := st.Insert(ctx, store.Relationship{Source: article, Target: org, Relationship: "ror_affiliation"}); err != nil {
 		t.Fatalf("insert ror_affiliation: %v", err)
+	}
+	// The fact "the work is deposited by the member" is stored as a pair.
+	if _, _, err := st.Insert(ctx, store.Relationship{Source: work, Target: member, Relationship: "is-deposited-by"}); err != nil {
+		t.Fatalf("insert is-deposited-by: %v", err)
+	}
+	if _, _, err := st.Insert(ctx, store.Relationship{Source: member, Target: work, Relationship: "deposits"}); err != nil {
+		t.Fatalf("insert deposits: %v", err)
 	}
 
 	srv := server.New(st, nil)
@@ -278,5 +287,23 @@ func TestHandleCroid_ReciprocalSuppression(t *testing.T) {
 	}
 	if rels["ror_affiliation"] != article {
 		t.Errorf("org: ror_affiliation = %q, want %q (one-directional, kept)", rels["ror_affiliation"], article)
+	}
+
+	// The work page states the fact from the work's perspective.
+	rels = get(work)
+	if rels["is-deposited-by"] != member {
+		t.Errorf("work: is-deposited-by = %q, want %q", rels["is-deposited-by"], member)
+	}
+	if _, ok := rels["deposits"]; ok {
+		t.Error("work: the deposits phrasing should be suppressed")
+	}
+
+	// The member page states the fact from the member's perspective.
+	rels = get(member)
+	if rels["deposits"] != work {
+		t.Errorf("member: deposits = %q, want %q", rels["deposits"], work)
+	}
+	if _, ok := rels["is-deposited-by"]; ok {
+		t.Error("member: the is-deposited-by phrasing should be suppressed")
 	}
 }

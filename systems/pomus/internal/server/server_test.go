@@ -13,6 +13,7 @@ const (
 	datasetCroid    = "YjK-YbgGERAeAntNFzsMz-Qw56BJfVeG"
 	entityCroid     = "OZFf9vBJ7b5zHKUhVleUsf5TbZzb0sXQ"
 	retractionCroid = "retractioncroidxxxxxxxxxxxxxxxxx"
+	memberCroid     = "FWr7wRaALiGLEVa-NNkA42UXijRNvlSf"
 )
 
 const (
@@ -28,6 +29,9 @@ const (
 
 	retractionBody = `{"croid":"` + retractionCroid + `","source":"retractionwatch","entity_id":"10.1016/j.jcv.2024.106123"}`
 	retractionRels = `[{"croid":"` + retractionCroid + `","relationship":"retracts","related_croid":"` + testCroid + `","created_at":"2026-12-31T11:15:02Z"}]`
+
+	memberBody = `{"croid":"` + memberCroid + `","source":"member_info","entity_id":"140","name":"Emerald"}`
+	memberRels = `[{"croid":"` + memberCroid + `","relationship":"deposits","related_croid":"` + testCroid + `","created_at":"2026-12-31T11:15:02Z"}]`
 
 	membersBody = `{"members":[{"id":140,"name":"Emerald","records":14362},{"id":78,"name":"Elsevier BV","records":4471}]}`
 	reportBody  = `{"id":140,"name":"Emerald","location":"Leeds, United Kingdom","prefixes":["10.1108","10.1680"],` +
@@ -335,6 +339,37 @@ func TestEntityPageRetractionNotice(t *testing.T) {
 	}
 	if strings.Contains(html, "ROR ID") {
 		t.Error("retraction notice page should not show a ROR ID")
+	}
+}
+
+func TestMemberEntityPage(t *testing.T) {
+	cfg := Config{
+		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusOK, memberBody),
+		GlebaURL:  stubUpstream(t, "/stats/", http.StatusNotFound, `{"error":"not found"}`),
+		NexusURL:  stubUpstream(t, "/croid/", http.StatusOK, memberRels),
+	}
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/croid/"+memberCroid)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	for _, want := range []string{
+		"<title>Emerald · Entity " + memberCroid,
+		"<h1>Member</h1>",
+		"<h2 class=\"croid-sub\">CROID: <code>" + memberCroid + "</code></h2>",
+		"<dt>Source</dt><dd>Crossref members</dd>",
+		"<dt>Name</dt><dd>Emerald</dd>",
+		"<dt>Member ID</dt>",
+		`<a href="/members/140">140</a>`,
+		"deposits",
+		`href="/croid/` + testCroid + `"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("member entity page missing %q", want)
+		}
+	}
+	if strings.Contains(html, "ROR ID") {
+		t.Error("member entity page should not show a ROR ID")
 	}
 }
 

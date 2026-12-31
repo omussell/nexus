@@ -25,10 +25,10 @@ func TestRunMemberMatches_BuildsView(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO nauvis VALUES ('{"DOI":"10.1/unknown","member":"999999"}', '10.1/unknown')`); err != nil {
 		t.Fatalf("insert nauvis unmatched: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, `CREATE TABLE member_info (record JSON, member_id TEXT, primary_name TEXT, names JSON)`); err != nil {
+	if _, err := db.ExecContext(ctx, `CREATE TABLE member_info (record JSON, member_id TEXT, primary_name TEXT, names JSON, dataset_version TEXT, dataset_croid TEXT)`); err != nil {
 		t.Fatalf("create member_info: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO member_info VALUES ('{"id":2895,"primary-name":"Elsevier"}', '2895', 'Elsevier', '["Elsevier"]')`); err != nil {
+	if _, err := db.ExecContext(ctx, `INSERT INTO member_info VALUES ('{"id":2895,"primary-name":"Elsevier"}', '2895', 'Elsevier', '["Elsevier"]', '2026-12-31', 'member-croid-xyz')`); err != nil {
 		t.Fatalf("insert member_info: %v", err)
 	}
 	if err := db.Close(); err != nil {
@@ -37,6 +37,10 @@ func TestRunMemberMatches_BuildsView(t *testing.T) {
 
 	if err := RunMemberMatches(ctx, dbPath); err != nil {
 		t.Fatalf("RunMemberMatches: %v", err)
+	}
+	// Re-running must replace the table, not duplicate its rows.
+	if err := RunMemberMatches(ctx, dbPath); err != nil {
+		t.Fatalf("RunMemberMatches (rerun): %v", err)
 	}
 
 	db2, err := openDuckDB(dbPath)
@@ -59,6 +63,27 @@ func TestRunMemberMatches_BuildsView(t *testing.T) {
 	}
 	if unmatched != 0 {
 		t.Fatalf("records without a roster member must not appear in the view")
+	}
+
+	var mid, mname, version, croid string
+	if err := db2.QueryRowContext(ctx, `SELECT member_id, member_name, dataset_version, dataset_croid FROM member_work_matches WHERE nauvis_item_doi = '10.1/paper'`).Scan(&mid, &mname, &version, &croid); err != nil {
+		t.Fatalf("query member_work_matches: %v", err)
+	}
+	if mid != "2895" || mname != "Elsevier" || version != "2026-12-31" || croid != "member-croid-xyz" {
+		t.Fatalf("member_work_matches row = %q/%q/%q/%q, want 2895/Elsevier/2026-12-31/member-croid-xyz", mid, mname, version, croid)
+	}
+	if err := db2.QueryRowContext(ctx, `SELECT COUNT(*) FROM member_work_matches WHERE nauvis_item_doi = '10.1/unknown'`).Scan(&unmatched); err != nil {
+		t.Fatalf("count unmatched table rows: %v", err)
+	}
+	if unmatched != 0 {
+		t.Fatalf("records without a roster member must not appear in member_work_matches")
+	}
+	var rows int
+	if err := db2.QueryRowContext(ctx, `SELECT COUNT(*) FROM member_work_matches`).Scan(&rows); err != nil {
+		t.Fatalf("count member_work_matches: %v", err)
+	}
+	if rows != 1 {
+		t.Fatalf("member_work_matches rows = %d, want 1 (rerun must not duplicate)", rows)
 	}
 }
 
@@ -94,5 +119,11 @@ func TestRunMemberMatches_NoOpWhenTablesMissing(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("view member_records must not exist when a source table is missing")
+	}
+	if err := db2.QueryRowContext(ctx, `SELECT COUNT(*) FROM duckdb_tables() WHERE table_name = 'member_work_matches' AND schema_name = 'main'`).Scan(&count); err != nil {
+		t.Fatalf("lookup table member_work_matches: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("table member_work_matches must not exist when a source table is missing")
 	}
 }

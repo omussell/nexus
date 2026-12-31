@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/duckdb/duckdb-go/v2"
@@ -74,6 +75,18 @@ func createSchema(t *testing.T, c *Client) {
 	`)
 	if err != nil {
 		t.Fatalf("create ror table: %v", err)
+	}
+
+	_, err = c.db.ExecContext(ctx, `
+		CREATE TABLE member_info (
+			record JSON,
+			member_id TEXT,
+			primary_name TEXT,
+			names JSON
+		)
+	`)
+	if err != nil {
+		t.Fatalf("create member_info table: %v", err)
 	}
 
 	_, err = c.db.ExecContext(ctx, `
@@ -191,9 +204,22 @@ func insertTestData(t *testing.T, c *Client) {
 		}
 	}
 
+	// Insert a member roster entry.
+	memberRecord, _ := json.Marshal(map[string]interface{}{
+		"id":             2895,
+		"primary-name":   "Elsevier",
+	})
+	_, err := c.db.ExecContext(ctx, `
+		INSERT INTO member_info (record, member_id, primary_name, names)
+		VALUES (?, '2895', 'Elsevier', '["Elsevier"]')
+	`, string(memberRecord))
+	if err != nil {
+		t.Fatalf("insert member_info: %v", err)
+	}
+
 	// Insert retraction watch records.
 	retraction1 := `{"original_paper_doi":"10.1.0.1/test1","retraction_doi":"10.1.0.1/ret1"}`
-	_, err := c.db.ExecContext(ctx, `
+	_, err = c.db.ExecContext(ctx, `
 		INSERT INTO retractionwatch (record, original_paper_doi, retraction_doi)
 		VALUES (?, '10.1.0.1/test1', '10.1.0.1/ret1')
 	`, retraction1)
@@ -378,6 +404,28 @@ func TestROR(t *testing.T) {
 	}
 }
 
+func TestMember(t *testing.T) {
+	c := setupTestDB(t, seedData)
+	defer c.Close()
+
+	ctx := context.Background()
+
+	m, err := c.MemberByID(ctx, "2895")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != "2895" || m.Name != "Elsevier" {
+		t.Errorf("Member = %+v, want id 2895 name Elsevier", m)
+	}
+	if !strings.Contains(m.Record, "Elsevier") {
+		t.Errorf("record = %q, want it to carry the roster JSON", m.Record)
+	}
+
+	if _, err := c.MemberByID(ctx, "999999"); err == nil {
+		t.Errorf("MemberByID for an unknown member: err = nil, want an error")
+	}
+}
+
 func TestRetractions(t *testing.T) {
 	c := setupTestDB(t, seedData)
 	defer c.Close()
@@ -499,7 +547,7 @@ func TestTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := []string{"nauvis", "retractionwatch", "ror", "ror_affiliation_matches", "ror_funder_matches"}
+	expected := []string{"nauvis", "retractionwatch", "ror", "ror_affiliation_matches", "ror_funder_matches", "member_info"}
 	if len(tables) != len(expected) {
 		t.Errorf("Tables = %d, want %d", len(tables), len(expected))
 	}

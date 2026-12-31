@@ -115,6 +115,8 @@ var reciprocalRelationship = map[string]string{
 	"funds":           "is-funded-by",
 	"is-retracted-by": "retracts",
 	"retracts":        "is-retracted-by",
+	"is-deposited-by": "deposits",
+	"deposits":        "is-deposited-by",
 }
 
 func toFlatEntries(croid string, outgoing, incoming []store.Relationship) []relEntry {

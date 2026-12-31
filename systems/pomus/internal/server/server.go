@@ -66,6 +66,8 @@ func New(cfg Config, logf func(format string, args ...any)) (*Server, error) {
 				return "ROR"
 			case "retractionwatch":
 				return "Retraction Watch"
+			case "member_info":
+				return "Crossref members"
 			}
 			return s
 		},
@@ -196,6 +198,7 @@ var homeExamples = []homeExample{
 	{Kind: "Entity", Label: "Chinese National Natural Science Foundation", Croid: "I4CgtJuVPTb4vNpZmWvKus60oM1LSsWI", Note: "funder organisation · ROR"},
 	{Kind: "Entity", Label: "Cariplo Foundation", Croid: "OZFf9vBJ7b5zHKUhVleUsf5TbZzb0sXQ", Note: "organisation · ROR"},
 	{Kind: "Entity", Label: "Retraction notice", Croid: "-6r9mTZHPsLt7qTUpHi2STPfnrIaUsbs", Note: "retraction notice · 10.1105/tpc.15.00595"},
+	{Kind: "Entity", Label: "Emerald (member)", Croid: "FWr7wRaALiGLEVa-NNkA42UXijRNvlSf", Note: "deposits · member roster"},
 	{Kind: "Dataset", Label: "ROR 2.17", Croid: "YjK-YbgGERAeAntNFzsMz-Qw56BJfVeG", Note: "evidence source · is-funded-by"},
 	{Kind: "Dataset", Label: "Retraction Watch 2026-12-30", Croid: "uSDOh1Y7jYq5tgGC-aJSy0_xNG7k1SzB", Note: "evidence source · is-retracted-by"},
 }

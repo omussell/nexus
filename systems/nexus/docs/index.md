@@ -12,4 +12,5 @@ As data is processed and enriched, transformations and matching operations gener
 * **Relationship Management:** Defines and stores connections between entities, such as:
     * Identifying a funder for a journal article.
     * Linking authors to their respective organizations.
+    * Recording that a member deposited a work.
 * **RDF Metadata:** Stores and provides this metadata in RDF (Resource Description Framework) format.

@@ -10,7 +10,8 @@ import (
 )
 
 // seedNexusDB creates a minimal nexus database with the article/org funding
-// pair (stored as two directed edges) and a one-directional affiliation edge.
+// pair (stored as two directed edges), a one-directional affiliation edge,
+// and the work/member deposit pair (two directed edges).
 func seedNexusDB(t *testing.T, dbPath string) {
 	t.Helper()
 	conn, err := sql.Open("sqlite", "file:"+dbPath+"?_busy_timeout=5000")
@@ -39,13 +40,15 @@ func seedNexusDB(t *testing.T, dbPath string) {
 			created_at           TEXT NOT NULL,
 			UNIQUE (source_croid_id, target_croid_id, relationship_type_id)
 		);
-		INSERT INTO cro_ids (croid, created_at) VALUES ('article', '2026-12-31T00:00:00Z'), ('org', '2026-12-31T00:00:00Z');
-		INSERT INTO relationship_types (relationship, created_at) VALUES ('is-funded-by', '2026-12-31T00:00:00Z'), ('funds', '2026-12-31T00:00:00Z'), ('ror_affiliation', '2026-12-31T00:00:00Z');
+		INSERT INTO cro_ids (croid, created_at) VALUES ('article', '2026-12-31T00:00:00Z'), ('org', '2026-12-31T00:00:00Z'), ('work', '2026-12-31T00:00:00Z'), ('member', '2026-12-31T00:00:00Z');
+		INSERT INTO relationship_types (relationship, created_at) VALUES ('is-funded-by', '2026-12-31T00:00:00Z'), ('funds', '2026-12-31T00:00:00Z'), ('ror_affiliation', '2026-12-31T00:00:00Z'), ('is-deposited-by', '2026-12-31T00:00:00Z'), ('deposits', '2026-12-31T00:00:00Z');
 		INSERT INTO relationships (source_croid_id, target_croid_id, relationship_type_id, created_at)
 		VALUES
 			((SELECT id FROM cro_ids WHERE croid = 'article'), (SELECT id FROM cro_ids WHERE croid = 'org'), (SELECT id FROM relationship_types WHERE relationship = 'is-funded-by'), '2026-12-31T00:00:00Z'),
 			((SELECT id FROM cro_ids WHERE croid = 'org'), (SELECT id FROM cro_ids WHERE croid = 'article'), (SELECT id FROM relationship_types WHERE relationship = 'funds'), '2026-12-31T00:00:00Z'),
-			((SELECT id FROM cro_ids WHERE croid = 'article'), (SELECT id FROM cro_ids WHERE croid = 'org'), (SELECT id FROM relationship_types WHERE relationship = 'ror_affiliation'), '2026-12-31T00:00:00Z');
+			((SELECT id FROM cro_ids WHERE croid = 'article'), (SELECT id FROM cro_ids WHERE croid = 'org'), (SELECT id FROM relationship_types WHERE relationship = 'ror_affiliation'), '2026-12-31T00:00:00Z'),
+			((SELECT id FROM cro_ids WHERE croid = 'work'), (SELECT id FROM cro_ids WHERE croid = 'member'), (SELECT id FROM relationship_types WHERE relationship = 'is-deposited-by'), '2026-12-31T00:00:00Z'),
+			((SELECT id FROM cro_ids WHERE croid = 'member'), (SELECT id FROM cro_ids WHERE croid = 'work'), (SELECT id FROM relationship_types WHERE relationship = 'deposits'), '2026-12-31T00:00:00Z');
 	`); err != nil {
 		t.Fatalf("seed schema: %v", err)
 	}
@@ -102,5 +105,31 @@ func TestRelationshipsByCroidSuppressesReciprocal(t *testing.T) {
 	}
 	if rels["ror_affiliation"] != "article" {
 		t.Errorf("org: ror_affiliation = %q, want article (one-directional, kept)", rels["ror_affiliation"])
+	}
+
+	// The work's view: is-deposited-by, no deposits phrasing.
+	entries, err = rq.ByCroid(ctx, "work")
+	if err != nil {
+		t.Fatalf("ByCroid work: %v", err)
+	}
+	rels = byRel(entries)
+	if rels["is-deposited-by"] != "member" {
+		t.Errorf("work: is-deposited-by = %q, want member", rels["is-deposited-by"])
+	}
+	if _, ok := rels["deposits"]; ok {
+		t.Error("work: the deposits phrasing should be suppressed")
+	}
+
+	// The member's view: deposits, no is-deposited-by phrasing.
+	entries, err = rq.ByCroid(ctx, "member")
+	if err != nil {
+		t.Fatalf("ByCroid member: %v", err)
+	}
+	rels = byRel(entries)
+	if rels["deposits"] != "work" {
+		t.Errorf("member: deposits = %q, want work", rels["deposits"])
+	}
+	if _, ok := rels["is-deposited-by"]; ok {
+		t.Error("member: the is-deposited-by phrasing should be suppressed")
 	}
 }

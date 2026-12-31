@@ -14,7 +14,7 @@ Vulcanus is a batch worker that reads output files from Nauvis and Fulgora (stor
 * **JSON Parquet Support:** When the `-parquet` flag is given, Vulcanus reads Parquet files via DuckDB's `read_parquet()` function, converting columns back to JSON via `to_json(row(*))` to preserve the existing table schema.
 * **Faithful Preservation:** Ingests raw JSON records verbatim into a `JSON` column in DuckDB — one row per record.
 * **Retraction Matching:** Optional `-match-retractions` flag rebuilds the `retractions` view, which pairs each Nauvis record with its `retractionwatch` notice on the paper's DOI.
-* **Member Matching:** Optional `-match-members` flag rebuilds the `member_records` view, which pairs each Nauvis record with the Crossref member its `member` id refers to in the `member_info` roster.
+* **Member Matching:** Optional `-match-members` flag rebuilds the `member_records` view, which pairs each Nauvis record with the Crossref member its `member` id refers to in the `member_info` roster, and the `member_work_matches` table with the same join plus member_info provenance.
 * **ROR Matching:** Optional `-match-ror` flag runs ROR entity matching against nauvis records, finding matching funder and affiliation organizations.
 * **Table Reset:** Each run empties the target tables before re-inserting, so re-running replaces the previous snapshot rather than accumulating duplicates.
 
@@ -44,7 +44,7 @@ go run . \
 | `-duckdb` | `vulcanus.duckdb` | DuckDB database file to write |
 | `-parquet` | `false` | Read Parquet files instead of JSON |
 | `-match-retractions` | `false` | Run retractionwatch matching (rebuild the retraction views) after ingestion |
-| `-match-members` | `false` | Run member matching (rebuild the `member_records` view) after ingestion |
+| `-match-members` | `false` | Run member matching (rebuild the `member_records` view and `member_work_matches` table) after ingestion |
 | `-match-ror` | `false` | Run ROR matching after ingestion |
 
 ### Examples

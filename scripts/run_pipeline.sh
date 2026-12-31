@@ -153,7 +153,8 @@ cd "$VULCANUS_DIR" && ./vulcanus \
   -fulgora-db "$FULGORA_DIR/fulgora.db" \
   -fulgora-dir "$FULGORA_DIR" \
   -match-ror \
-  -match-retractions
+  -match-retractions \
+  -match-members
 
 ###############################################################################
 # 7. Run nexus: init

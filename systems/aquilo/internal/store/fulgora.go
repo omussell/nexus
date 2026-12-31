@@ -58,8 +58,10 @@ func (f *FulgoraQuery) ByCroid(ctx context.Context, croid string) (*Dataset, err
 }
 
 // Entity is one dataset record identifier registered by fulgora with its
-// minted CROID (e.g. one ROR organization per ROR ID). Name, Country and
-// Status are enriched from the vulcanus ror table for ROR entities.
+// minted CROID (e.g. one ROR organization per ROR ID, one roster member per
+// member id). Name, Country and Status are enriched from the vulcanus ror
+// table for ROR entities and from the vulcanus member_info table for
+// member_info entities.
 type Entity struct {
 	Croid    string `json:"croid"`
 	Source   string `json:"source"`

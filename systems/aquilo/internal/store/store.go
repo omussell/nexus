@@ -48,6 +48,11 @@ func (n *NauvisQuery) RorOrg(ctx context.Context, rorID string) (client.ROROrg, 
 	return n.client.RORByID(ctx, rorID)
 }
 
+// Member returns the roster row for a member id, or sql.ErrNoRows.
+func (n *NauvisQuery) Member(ctx context.Context, memberID string) (client.Member, error) {
+	return n.client.MemberByID(ctx, memberID)
+}
+
 // RelationshipQuery provides access to relationship triples from nexus SQLite.
 type RelationshipQuery struct {
 	conn *sql.DB
@@ -93,6 +98,8 @@ var reciprocalRelationship = map[string]string{
 	"funds":           "is-funded-by",
 	"is-retracted-by": "retracts",
 	"retracts":        "is-retracted-by",
+	"is-deposited-by": "deposits",
+	"deposits":        "is-deposited-by",
 }
 
 // ByCroid returns all relationship entries where the given CROID participates.
@@ -239,13 +246,16 @@ func (s *Store) DatasetByCroid(ctx context.Context, croid string) (*Dataset, err
 
 // EntityByCroid returns the fulgora entity for a CROID. ROR entities are
 // enriched with the organization's display name, country and status from
-// the vulcanus ror table; a missing ror row leaves those fields empty.
+// the vulcanus ror table, and member_info entities with the member's primary
+// name from the vulcanus member_info table; a missing source row leaves
+// those fields empty.
 func (s *Store) EntityByCroid(ctx context.Context, croid string) (*Entity, error) {
 	e, err := s.fulgora.EntityByCroid(ctx, croid)
 	if err != nil {
 		return nil, err
 	}
-	if e.Source == "ror" {
+	switch e.Source {
+	case "ror":
 		if o, err := s.nauvis.RorOrg(ctx, e.EntityID); err == nil {
 			var rec struct {
 				Name string `json:"name"`
@@ -257,6 +267,10 @@ func (s *Store) EntityByCroid(ctx context.Context, croid string) (*Entity, error
 				e.Name = o.Names[0]
 			}
 			e.Country, e.Status = o.Country, o.Status
+		}
+	case "member_info":
+		if m, err := s.nauvis.Member(ctx, e.EntityID); err == nil {
+			e.Name = m.Name
 		}
 	}
 	return e, nil
