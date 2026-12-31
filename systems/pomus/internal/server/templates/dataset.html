@@ -1,0 +1,35 @@
+{{define "dataset"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Dataset {{.Croid}} · Pomus</title>
+	<link rel="stylesheet" href="/static/pomus.css">
+	<script src="/static/htmx.js"></script>
+</head>
+<body>
+	{{template "header" .}}
+	<main class="container">
+		<h1>Dataset <code>{{.Croid}}</code></h1>
+
+		<section>
+			<h2>Metadata <small>fulgora</small></h2>
+			<dl>
+				{{with .Data.Source}}<dt>Source</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Version}}<dt>Version</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.CollectedAt}}<dt>Collected</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.InitialInput}}<dt>Initial input</dt><dd><code>{{.}}</code></dd>{{end}}
+				{{with .Data.Output}}<dt>Output</dt><dd><code>{{.}}</code></dd>{{end}}
+			</dl>
+		</section>
+
+		<section>
+			<h2>Relationships <small>nexus</small></h2>
+			{{template "relationships" .Rels}}
+		</section>
+
+		<p><a href="/">← Back to lookup</a></p>
+	</main>
+	{{template "footer" .}}
+</body>
+</html>{{end}}

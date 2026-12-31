@@ -1,0 +1,33 @@
+{{define "header"}}<header>
+	<nav class="container">
+		<a class="brand" href="/">Pomus</a>
+		<a href="/">Lookup</a>
+	</nav>
+</header>{{end}}
+
+{{define "footer"}}<footer>
+	<div class="container">
+		<small>pomus — server-rendered frontend for the nexus pipeline · HTML first</small>
+	</div>
+</footer>{{end}}
+
+{{define "relationships"}}
+{{if .Err}}
+<p><mark>unavailable</mark> — nexus could not be reached: {{.Err}}</p>
+{{else if .Missing}}
+<p><mark>none</mark> — nexus holds no relationships for this CROID.</p>
+{{else if not .Data.Edges}}
+<p>No relationships recorded.</p>
+{{else}}
+<table>
+	<tr><th>Relationship</th><th>Related CROID</th><th>Created</th></tr>
+	{{range .Data.Edges}}
+	<tr>
+		<td>{{.Relationship}}</td>
+		<td><a href="/croid/{{.RelatedCroid}}"><code>{{.RelatedCroid}}</code></a></td>
+		<td>{{.CreatedAt}}</td>
+	</tr>
+	{{end}}
+</table>
+{{end}}
+{{end}}

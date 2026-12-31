@@ -147,12 +147,13 @@ func (r *RelationshipQuery) Count(ctx context.Context) (int64, error) {
 
 // Store bundles the data sources that servidor serves to the HTTP layer.
 type Store struct {
-	nauvis       *NauvisQuery
+	nauvis        *NauvisQuery
 	relationships *RelationshipQuery
+	fulgora       *FulgoraQuery
 }
 
 // NewStore opens all required data sources.
-func NewStore(duckdbPath, nexusDBPath string) (*Store, error) {
+func NewStore(duckdbPath, nexusDBPath, fulgoraDBPath string) (*Store, error) {
 	nq, err := NewNauvisQuery(duckdbPath)
 	if err != nil {
 		return nil, err
@@ -161,7 +162,11 @@ func NewStore(duckdbPath, nexusDBPath string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{nauvis: nq, relationships: rq}, nil
+	fq, err := NewFulgoraQuery(fulgoraDBPath)
+	if err != nil {
+		return nil, err
+	}
+	return &Store{nauvis: nq, relationships: rq, fulgora: fq}, nil
 }
 
 // Close releases all connections.
@@ -171,6 +176,9 @@ func (s *Store) Close() error {
 		errs = append(errs, err)
 	}
 	if err := s.relationships.Close(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := s.fulgora.Close(); err != nil {
 		errs = append(errs, err)
 	}
 	if len(errs) > 0 {
@@ -197,6 +205,11 @@ func (s *Store) RelationshipsByCroid(ctx context.Context, croid string) ([]Relat
 // RelationshipCount returns the total number of relationship rows.
 func (s *Store) RelationshipCount(ctx context.Context) (int64, error) {
 	return s.relationships.Count(ctx)
+}
+
+// DatasetByCroid returns the fulgora dataset for a CROID.
+func (s *Store) DatasetByCroid(ctx context.Context, croid string) (*Dataset, error) {
+	return s.fulgora.ByCroid(ctx, croid)
 }
 
 func toStrings(errs ...error) []string {

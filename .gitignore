@@ -54,6 +54,9 @@ systems/nauvis/parquet/
 # nexus
 systems/nexus/nexus
 
+# pomus
+systems/pomus/pomus
+
 # vulcanus
 systems/vulcanus/vulcanus
 

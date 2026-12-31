@@ -16,13 +16,15 @@ import (
 )
 
 // Server is the Aquilo HTTP service that serves nauvis records from a
-// vulcanus DuckDB database and relationship triples from nexus SQLite.
+// vulcanus DuckDB database, relationship triples from nexus SQLite, and
+// dataset records from fulgora SQLite.
 //
 // Endpoints:
 //
 //	GET /croid/{croid}?full=true -> nauvis record + relationship triples (200) or 404
 //	GET /croid/{croid}            -> nauvis record only (200) or 404
 //	GET /relationships/{croid}    -> relationship triples (200) or 404
+//	GET /dataset/{croid}          -> fulgora dataset record (200) or 404
 //	GET /healthz                  -> liveness probe
 type Server struct {
 	store *store.Store
@@ -38,6 +40,7 @@ func New(addr string, s *store.Store) *Server {
 
 	mux.HandleFunc("GET /croid/{croid}", srv.handleCroid)
 	mux.HandleFunc("GET /relationships/{croid}", srv.handleRelationships)
+	mux.HandleFunc("GET /dataset/{croid}", srv.handleDataset)
 	mux.HandleFunc("/healthz", srv.handleHealth)
 
 	srv.srv = &http.Server{
@@ -158,6 +161,27 @@ func (srv *Server) handleRelationships(w http.ResponseWriter, r *http.Request) {
 		entries = []store.Relationship{}
 	}
 	writeJSON(w, http.StatusOK, entries)
+}
+
+func (srv *Server) handleDataset(w http.ResponseWriter, r *http.Request) {
+	croid := r.PathValue("croid")
+	if croid == "" {
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: "missing croid path parameter"})
+		return
+	}
+
+	d, err := srv.store.DatasetByCroid(r.Context(), croid)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, errorBody{Error: "dataset not found"})
+		return
+	}
+	if err != nil {
+		log.Printf("aquilo: GET /dataset/%s: %v", croid, err)
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: "internal error"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, d)
 }
 
 func (srv *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

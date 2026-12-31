@@ -1,0 +1,71 @@
+{{define "croid"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>CROID {{.Croid}} · Pomus</title>
+	<link rel="stylesheet" href="/static/pomus.css">
+	<script src="/static/htmx.js"></script>
+</head>
+<body>
+	{{template "header" .}}
+	<main class="container">
+		<h1>Article <code>{{.Croid}}</code></h1>
+
+		<section>
+			<h2>Metadata <small>aquilo</small></h2>
+			{{with .Meta}}
+			{{if .Err}}
+			<p><mark>unavailable</mark> — aquilo could not be reached: {{.Err}}</p>
+			{{else if .Missing}}
+			<p><mark>not found</mark> — aquilo holds no record for this CROID.</p>
+			{{else}}
+			<dl>
+				{{with .Data.DOI}}<dt>DOI</dt><dd><a href="https://doi.org/{{.}}">{{.}}</a></dd>{{end}}
+				{{with .Data.Title}}<dt>Title</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Authors}}<dt>Authors</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Container}}<dt>Container</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Issued}}<dt>Published</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Publisher}}<dt>Publisher</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Type}}<dt>Type</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Volume}}<dt>Volume</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Issue}}<dt>Issue</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Page}}<dt>Pages</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.URL}}<dt>URL</dt><dd><a href="{{.}}">{{.}}</a></dd>{{end}}
+				{{with .Data.Funders}}<dt>Funders</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Affiliations}}<dt>Affiliations</dt><dd>{{.}}</dd>{{end}}
+			</dl>
+			{{end}}
+			{{end}}
+		</section>
+
+		<section>
+			<h2>Statistics <small>gleba</small></h2>
+			{{with .Stats}}
+			{{if .Err}}
+			<p><mark>unavailable</mark> — gleba could not be reached: {{.Err}}</p>
+			{{else if .Missing}}
+			<p><mark>no statistic</mark> — gleba holds no citation count for this CROID yet.</p>
+			{{else}}
+			<p>Cited by <strong>{{.Data.CitedBy}}</strong> {{if eq .Data.CitedBy 1}}work{{else}}works{{end}}.</p>
+			{{end}}
+			{{end}}
+		</section>
+
+		<section>
+			<h2>Relationships <small>nexus</small></h2>
+			{{template "relationships" .Rels}}
+		</section>
+
+		<p><a href="/">← Back to lookup</a></p>
+
+		{{with .Meta.Data.Raw}}
+		<details>
+			<summary>Raw Metadata</summary>
+			<pre class="raw-record">{{.}}</pre>
+		</details>
+		{{end}}
+	</main>
+	{{template "footer" .}}
+</body>
+</html>{{end}}

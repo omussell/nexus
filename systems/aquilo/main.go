@@ -40,6 +40,7 @@ func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	duckdbPath := fs.String("duckdb", "vulcanus.duckdb", "path to vulcanus DuckDB database")
 	nexusDB := fs.String("nexusdb", "nexus.db", "path to nexus SQLite database")
+	fulgoraDB := fs.String("fulgoradb", "fulgora.db", "path to fulgora SQLite database")
 	listen := fs.String("listen", "localhost:8080", "HTTP listen address")
 	if err := fs.Parse(args); err != nil {
 		log.Fatalf("aquilo serve: parse flags: %v", err)
@@ -48,22 +49,17 @@ func runServe(args []string) {
 	ctx := context.Background()
 
 	// Resolve relative paths from CWD.
-	if !filepath.IsAbs(*duckdbPath) {
-		wd, err := os.Getwd()
-		if err != nil {
-			log.Fatalf("aquilo: getcwd: %v", err)
-		}
-		*duckdbPath = filepath.Join(wd, *duckdbPath)
+	wd, err := os.Getwd()
+	if err != nil {
+		log.Fatalf("aquilo: getcwd: %v", err)
 	}
-	if !filepath.IsAbs(*nexusDB) {
-		wd, err := os.Getwd()
-		if err != nil {
-			log.Fatalf("aquilo: getcwd: %v", err)
+	for _, p := range []*string{duckdbPath, nexusDB, fulgoraDB} {
+		if !filepath.IsAbs(*p) {
+			*p = filepath.Join(wd, *p)
 		}
-		*nexusDB = filepath.Join(wd, *nexusDB)
 	}
 
-	s, err := store.NewStore(*duckdbPath, *nexusDB)
+	s, err := store.NewStore(*duckdbPath, *nexusDB, *fulgoraDB)
 	if err != nil {
 		log.Fatalf("aquilo: %v", err)
 	}
@@ -79,6 +75,7 @@ func runStatus(args []string) {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)
 	duckdbPath := fs.String("duckdb", "vulcanus.duckdb", "path to vulcanus DuckDB database")
 	nexusDB := fs.String("nexusdb", "nexus.db", "path to nexus SQLite database")
+	fulgoraDB := fs.String("fulgoradb", "fulgora.db", "path to fulgora SQLite database")
 	if err := fs.Parse(args); err != nil {
 		log.Fatalf("aquilo status: parse flags: %v", err)
 	}
@@ -86,22 +83,17 @@ func runStatus(args []string) {
 	ctx := context.Background()
 
 	// Resolve relative paths from CWD.
-	if !filepath.IsAbs(*duckdbPath) {
-		wd, err := os.Getwd()
-		if err != nil {
-			log.Fatalf("aquilo: getcwd: %v", err)
-		}
-		*duckdbPath = filepath.Join(wd, *duckdbPath)
+	wd, err := os.Getwd()
+	if err != nil {
+		log.Fatalf("aquilo: getcwd: %v", err)
 	}
-	if !filepath.IsAbs(*nexusDB) {
-		wd, err := os.Getwd()
-		if err != nil {
-			log.Fatalf("aquilo: getcwd: %v", err)
+	for _, p := range []*string{duckdbPath, nexusDB, fulgoraDB} {
+		if !filepath.IsAbs(*p) {
+			*p = filepath.Join(wd, *p)
 		}
-		*nexusDB = filepath.Join(wd, *nexusDB)
 	}
 
-	s, err := store.NewStore(*duckdbPath, *nexusDB)
+	s, err := store.NewStore(*duckdbPath, *nexusDB, *fulgoraDB)
 	if err != nil {
 		log.Fatalf("aquilo: %v", err)
 	}
@@ -123,22 +115,24 @@ func runStatus(args []string) {
 
 func printUsage() {
 	fmt.Fprintf(os.Stderr, `
-aquilo - serve nauvis data and relationships from vulcanus/nexus
+aquilo - serve nauvis data, relationships and datasets from vulcanus/nexus/fulgora
 
 Usage:
   aquilo <command> [arguments]
 
 Commands:
-  serve    Start HTTP server (GET /croid/{croid}?full=true, GET /relationships/{croid})
+  serve    Start HTTP server (GET /croid/{croid}?full=true, GET /relationships/{croid}, GET /dataset/{croid})
   status   Show record counts
 
 Serve flags:
-  -duckdb path   Path to vulcanus DuckDB (default "vulcanus.duckdb")
-  -nexusdb path  Path to nexus SQLite (default "nexus.db")
-  -listen addr   HTTP listen address (default "localhost:8080")
+  -duckdb path     Path to vulcanus DuckDB (default "vulcanus.duckdb")
+  -nexusdb path    Path to nexus SQLite (default "nexus.db")
+  -fulgoradb path  Path to fulgora SQLite (default "fulgora.db")
+  -listen addr     HTTP listen address (default "localhost:8080")
 
 Status flags:
-  -duckdb path   Path to vulcanus DuckDB (default "vulcanus.duckdb")
-  -nexusdb path  Path to nexus SQLite (default "nexus.db")
+  -duckdb path     Path to vulcanus DuckDB (default "vulcanus.duckdb")
+  -nexusdb path    Path to nexus SQLite (default "nexus.db")
+  -fulgoradb path  Path to fulgora SQLite (default "fulgora.db")
 `)
 }

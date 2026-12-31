@@ -1,0 +1,38 @@
+{{define "home"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Pomus</title>
+	<link rel="stylesheet" href="/static/pomus.css">
+	<script src="/static/htmx.js"></script>
+</head>
+<body>
+	{{template "header" .}}
+	<main class="container">
+		<h1>Pomus</h1>
+		<p>Server-rendered interface for the data produced by the nexus pipeline.</p>
+
+		<section>
+			<h2>Look up a CROID</h2>
+			<form class="search" action="/croid" method="get">
+				<input type="text" name="croid" placeholder="e.g. SqZexjYKBxxnUh5jmFvNSpYGlsaCQ2m7" aria-label="CROID">
+				<button type="submit">Look up</button>
+			</form>
+		</section>
+
+		<section>
+			<h2>How it fits together</h2>
+			<p>A CROID names one entity: an article, or a fulgora dataset. Each
+			page pulls its pieces from the systems that own them:</p>
+			<table>
+				<tr><th>Page</th><th>Sections</th></tr>
+				<tr><td>Article</td><td>metadata (<code>aquilo</code>), citation statistics (<code>gleba</code>), relationships (<code>nexus</code>)</td></tr>
+				<tr><td>Dataset</td><td>registry metadata (<code>fulgora</code> via <code>aquilo</code>), relationships (<code>nexus</code>)</td></tr>
+			</table>
+			<p><small>Each section is fetched from its service at request time; a section shows its own status when a service is unreachable.</small></p>
+		</section>
+	</main>
+	{{template "footer" .}}
+</body>
+</html>{{end}}
