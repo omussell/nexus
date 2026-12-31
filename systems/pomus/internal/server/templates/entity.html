@@ -12,7 +12,7 @@
 	{{template "header" .}}
 	<main class="container">
 		<h1>{{if eq .Data.Source "ror"}}ROR{{else if eq .Data.Source "retractionwatch"}}Retraction{{else if eq .Data.Source "member_info"}}Member{{else}}Entity{{end}}</h1>
-		<h2 class="croid-sub">CROID: <code>{{.Croid}}</code></h2>
+		<h2 class="croid-sub">CROID: <a href="/croid/{{.Croid}}"><code>{{.Croid}}</code></a></h2>
 
 		<section>
 			<h2>Metadata <small>fulgora</small></h2>

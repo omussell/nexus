@@ -12,7 +12,7 @@
 	{{template "header" .}}
 	<main class="container">
 		<h1>{{if .Name}}{{.Name}}{{else}}Member{{end}} <small>member {{.ID}}</small></h1>
-		{{with .Croid}}<h2 class="croid-sub">CROID: <code>{{.}}</code></h2>{{end}}
+		{{with .Croid}}<h2 class="croid-sub">CROID: <a href="/croid/{{.}}"><code>{{.}}</code></a></h2>{{end}}
 
 		{{if .Notice}}
 		<p><mark>invalid</mark> — {{.Notice}}</p>

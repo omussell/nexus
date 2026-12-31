@@ -186,7 +186,7 @@ func TestCroidPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<h1>Article</h1>",
-		`<h2 class="croid-sub">CROID: <code>` + testCroid + `</code></h2>`,
+		`<h2 class="croid-sub">CROID: <a href="/croid/` + testCroid + `"><code>` + testCroid + `</code></a></h2>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("page missing %q", want)
@@ -291,7 +291,7 @@ func TestEntityPage(t *testing.T) {
 	for _, want := range []string{
 		"<title>Fondazione Cariplo · Entity " + entityCroid,
 		"<h1>ROR</h1>",
-		"<h2 class=\"croid-sub\">CROID: <code>" + entityCroid + "</code></h2>",
+		"<h2 class=\"croid-sub\">CROID: <a href=\"/croid/" + entityCroid + "\"><code>" + entityCroid + "</code></a></h2>",
 		"<dt>Source</dt><dd>ROR</dd>",
 		"<dt>Name</dt><dd>Fondazione Cariplo</dd>",
 		"ROR ID",
@@ -327,7 +327,7 @@ func TestEntityPageRetractionNotice(t *testing.T) {
 	for _, want := range []string{
 		"<title>Entity " + retractionCroid,
 		"<h1>Retraction</h1>",
-		"<h2 class=\"croid-sub\">CROID: <code>" + retractionCroid + "</code></h2>",
+		"<h2 class=\"croid-sub\">CROID: <a href=\"/croid/" + retractionCroid + "\"><code>" + retractionCroid + "</code></a></h2>",
 		"Retraction DOI",
 		`href="https://doi.org/10.1016/j.jcv.2024.106123"`,
 		"retracts",
@@ -356,7 +356,7 @@ func TestMemberEntityPage(t *testing.T) {
 	for _, want := range []string{
 		"<title>Emerald · Entity " + memberCroid,
 		"<h1>Member</h1>",
-		"<h2 class=\"croid-sub\">CROID: <code>" + memberCroid + "</code></h2>",
+		"<h2 class=\"croid-sub\">CROID: <a href=\"/croid/" + memberCroid + "\"><code>" + memberCroid + "</code></a></h2>",
 		"<dt>Source</dt><dd>Crossref members</dd>",
 		"<dt>Name</dt><dd>Emerald</dd>",
 		"<dt>Member ID</dt>",
@@ -564,7 +564,7 @@ func TestMemberReportPageCroid(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
-	want := `<h2 class="croid-sub">CROID: <code>` + memberCroid + `</code></h2>`
+	want := `<h2 class="croid-sub">CROID: <a href="/croid/` + memberCroid + `"><code>` + memberCroid + `</code></a></h2>`
 	if !strings.Contains(rec.Body.String(), want) {
 		t.Errorf("member page missing %q", want)
 	}
