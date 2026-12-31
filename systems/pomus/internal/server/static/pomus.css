@@ -140,6 +140,13 @@ h1 { font-size: 2rem; }
 h2 { font-size: 1.5rem; }
 h3 { font-size: 1.25rem; }
 
+h2.croid-sub {
+  margin-top: 0.25rem;
+  font-size: 1.1rem;
+  font-weight: 400;
+  color: var(--pomus-secondary-color);
+}
+
 *:first-child {
   margin-top: 0;
 }

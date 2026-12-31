@@ -163,6 +163,7 @@ func TestHome(t *testing.T) {
 		`name="croid"`,
 		"Test examples",
 		"/croid/_NuKI31J0Nz5g42odvXxHtsV8vXnzM7a",
+		"<code>_NuKI31J0Nz5g42odvXxHtsV8vXnzM7a</code>",
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("home page missing %q", want)
@@ -175,8 +176,17 @@ func TestCroidPage(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
-	if !strings.Contains(rec.Body.String(), testCroid) {
+	html := rec.Body.String()
+	if !strings.Contains(html, testCroid) {
 		t.Error("croid page does not echo the croid")
+	}
+	for _, want := range []string{
+		"<h1>Article</h1>",
+		`<h2 class="croid-sub">CROID: <code>` + testCroid + `</code></h2>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page missing %q", want)
+		}
 	}
 }
 
@@ -276,7 +286,9 @@ func TestEntityPage(t *testing.T) {
 	html := rec.Body.String()
 	for _, want := range []string{
 		"<title>Fondazione Cariplo · Entity " + entityCroid,
-		"<h1>Fondazione Cariplo",
+		"<h1>ROR</h1>",
+		"<h2 class=\"croid-sub\">CROID: <code>" + entityCroid + "</code></h2>",
+		"<dt>Name</dt><dd>Fondazione Cariplo</dd>",
 		"ROR ID",
 		`href="https://ror.org/01gb56c55"`,
 		"<dt>Country</dt><dd>IT</dd>",
@@ -309,7 +321,8 @@ func TestEntityPageRetractionNotice(t *testing.T) {
 	html := rec.Body.String()
 	for _, want := range []string{
 		"<title>Entity " + retractionCroid,
-		"<h1>Entity",
+		"<h1>Retraction</h1>",
+		"<h2 class=\"croid-sub\">CROID: <code>" + retractionCroid + "</code></h2>",
 		"Retraction DOI",
 		`href="https://doi.org/10.1016/j.jcv.2024.106123"`,
 		"retracts",

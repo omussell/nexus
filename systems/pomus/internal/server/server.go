@@ -190,11 +190,19 @@ var homeExamples = []homeExample{
 }
 
 type homeView struct {
-	Examples []homeExample
+	Examples       []homeExample
+	ExampleArticle homeExample // the first article example, for the search hint
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	s.render(w, http.StatusOK, "home", homeView{Examples: homeExamples})
+	view := homeView{Examples: homeExamples}
+	for _, e := range homeExamples {
+		if e.Kind == "Article" {
+			view.ExampleArticle = e
+			break
+		}
+	}
+	s.render(w, http.StatusOK, "home", view)
 }
 
 // -- participation pages ------------------------------------------------------
