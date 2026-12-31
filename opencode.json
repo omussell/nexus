@@ -26,11 +26,7 @@
           "name": "Documentation and Prose - Gemma4 26b-a4b" 
 	},
         "qwen4:35b-a3b": {
-          "name": "Coding - Qwen4 35b-a3b",
-          "modalities": {
-            "input": ["text", "image"],
-            "output": ["text"]
-          }
+          "name": "Coding - Qwen4 35b-a3b"
 	},
         "qwen3.6:35b-a3b": {
           "name": "Coding - Qwen3.6 35b-a3b" 
