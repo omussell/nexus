@@ -361,12 +361,16 @@ func TestMemberEntityPage(t *testing.T) {
 		"<dt>Name</dt><dd>Emerald</dd>",
 		"<dt>Member ID</dt>",
 		`<a href="/members/140">140</a>`,
-		"deposits",
-		`href="/croid/` + testCroid + `"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("member entity page missing %q", want)
 		}
+	}
+	if strings.Contains(html, "deposits") {
+		t.Error("member entity page should not list deposits relationships")
+	}
+	if !strings.Contains(html, "No relationships recorded.") {
+		t.Error("member entity page should say nexus holds no listed relationships")
 	}
 	if strings.Contains(html, "ROR ID") {
 		t.Error("member entity page should not show a ROR ID")

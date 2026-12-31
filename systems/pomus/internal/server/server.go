@@ -719,7 +719,17 @@ func buildRels(rels []Relationship, err error) section[relsView] {
 		msg, nf := classifyErr(err)
 		return section[relsView]{Err: msg, Missing: nf}
 	}
-	return section[relsView]{Data: relsView{Edges: rels}}
+	// A member's deposits edges point at every work they deposit — thousands
+	// of rows on the member's page — so they are not listed. The reciprocal
+	// is-deposited-by edge stays on each work's page, where there is one.
+	edges := make([]Relationship, 0, len(rels))
+	for _, r := range rels {
+		if r.Relationship == "deposits" {
+			continue
+		}
+		edges = append(edges, r)
+	}
+	return section[relsView]{Data: relsView{Edges: edges}}
 }
 
 // crossrefRecord is the subset of a Crossref record the page displays.
