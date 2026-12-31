@@ -81,12 +81,11 @@ type Evidence struct {
 }
 
 // Relationship is one nexus edge involving the queried CROID: the
-// relationship type, the other CROID, when it was recorded, and the dataset
-// it was derived from (when nexus recorded provenance).
+// relationship type, the other CROID, and the dataset it was derived from
+// (when nexus recorded provenance).
 type Relationship struct {
 	Relationship string
 	RelatedCroid string
-	CreatedAt    string
 	Evidence     *Evidence
 }
 
@@ -305,7 +304,6 @@ func (u *Upstreams) Relationships(ctx context.Context, croid string, limit, offs
 		Entries []struct {
 			Relationship string `json:"relationship"`
 			RelatedCroid string `json:"related_croid"`
-			CreatedAt    string `json:"created_at"`
 			Evidence     *struct {
 				Source         string `json:"source"`
 				DatasetVersion string `json:"dataset_version"`
@@ -322,7 +320,6 @@ func (u *Upstreams) Relationships(ctx context.Context, croid string, limit, offs
 		rel := Relationship{
 			Relationship: r.Relationship,
 			RelatedCroid: r.RelatedCroid,
-			CreatedAt:    r.CreatedAt,
 		}
 		if r.Evidence != nil {
 			rel.Evidence = &Evidence{

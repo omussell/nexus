@@ -21,12 +21,11 @@
 <p>No relationships recorded.</p>
 {{else}}
 <table>
-	<tr><th>Relationship</th><th>Related CROID</th><th>Created</th><th>Derived from</th></tr>
+	<tr><th>Relationship</th><th>Related CROID</th><th>Derived from</th></tr>
 	{{range .Data.Edges}}
 	<tr>
 		<td>{{.Relationship}}</td>
 		<td><a href="/croid/{{.RelatedCroid}}"><code>{{.RelatedCroid}}</code></a></td>
-		<td>{{.CreatedAt}}</td>
 		{{with .Evidence}}
 		<td>{{if .DatasetCroid}}<a href="/croid/{{.DatasetCroid}}">{{end}}{{sourceName .Source}} {{.DatasetVersion}}{{if .DatasetCroid}}</a>{{end}}</td>
 		{{else}}
