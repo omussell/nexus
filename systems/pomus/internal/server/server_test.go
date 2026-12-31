@@ -9,8 +9,10 @@ import (
 )
 
 const (
-	testCroid    = "SqZexjYKBxxnUh5jmFvNSpYGlsaCQ2m7"
-	datasetCroid = "YjK-YbgGERAeAntNFzsMz-Qw56BJfVeG"
+	testCroid       = "SqZexjYKBxxnUh5jmFvNSpYGlsaCQ2m7"
+	datasetCroid    = "YjK-YbgGERAeAntNFzsMz-Qw56BJfVeG"
+	entityCroid     = "OZFf9vBJ7b5zHKUhVleUsf5TbZzb0sXQ"
+	retractionCroid = "retractioncroidxxxxxxxxxxxxxxxxx"
 )
 
 const (
@@ -20,6 +22,12 @@ const (
 
 	datasetBody = `{"croid":"` + datasetCroid + `","source":"ror","version":"2.17","collected_at":"2026-12-29T16:00:49Z","initial_input":"ror/initial_input/in.zip","output":"ror/output/ror-2.17.json"}`
 	datasetRels = `[{"croid":"` + datasetCroid + `","relationship":"funds","related_croid":"` + testCroid + `","created_at":"2026-12-29T16:08:51Z"}]`
+
+	entityBody = `{"croid":"` + entityCroid + `","source":"ror","entity_id":"https://ror.org/01gb56c55","name":"Fondazione Cariplo","country":"IT","status":"active"}`
+	entityRels = `[{"croid":"` + entityCroid + `","relationship":"funds","related_croid":"` + testCroid + `","created_at":"2026-12-31T11:15:02Z"}]`
+
+	retractionBody = `{"croid":"` + retractionCroid + `","source":"retractionwatch","entity_id":"10.1016/j.jcv.2024.106123"}`
+	retractionRels = `[{"croid":"` + retractionCroid + `","relationship":"retracts","related_croid":"` + testCroid + `","created_at":"2026-12-31T11:15:02Z"}]`
 )
 
 // stubUpstream serves body at status for any path with the given prefix and
@@ -35,9 +43,10 @@ func stubUpstream(t *testing.T, prefix string, status int, body string) string {
 	})
 }
 
-// aquiloStub serves the article endpoint at (croidStatus, croidBody) and the
-// dataset endpoint at (dsStatus, dsBody).
-func aquiloStub(t *testing.T, croidStatus int, croidBody string, dsStatus int, dsBody string) string {
+// aquiloStub serves the article endpoint at (croidStatus, croidBody), the
+// dataset endpoint at (dsStatus, dsBody), and the entity endpoint at
+// (entStatus, entBody).
+func aquiloStub(t *testing.T, croidStatus int, croidBody string, dsStatus int, dsBody string, entStatus int, entBody string) string {
 	t.Helper()
 	return stubHandler(t, func(w http.ResponseWriter, r *http.Request) bool {
 		switch {
@@ -45,6 +54,8 @@ func aquiloStub(t *testing.T, croidStatus int, croidBody string, dsStatus int, d
 			writeStub(w, croidStatus, croidBody)
 		case strings.HasPrefix(r.URL.Path, "/dataset/"):
 			writeStub(w, dsStatus, dsBody)
+		case strings.HasPrefix(r.URL.Path, "/entity/"):
+			writeStub(w, entStatus, entBody)
 		default:
 			return false
 		}
@@ -81,7 +92,7 @@ func newTestServerConfig(t *testing.T, cfg Config) *Server {
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
 	return newTestServerConfig(t, Config{
-		AquiloURL: aquiloStub(t, http.StatusOK, aquiloBody, http.StatusNotFound, `{"error":"dataset not found"}`),
+		AquiloURL: aquiloStub(t, http.StatusOK, aquiloBody, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusNotFound, `{"error":"entity not found"}`),
 		GlebaURL:  stubUpstream(t, "/stats/", http.StatusOK, glebaBody),
 		NexusURL:  stubUpstream(t, "/croid/", http.StatusOK, nexusBody),
 	})
@@ -158,7 +169,7 @@ func TestCroidPageWired(t *testing.T) {
 
 func TestDatasetPage(t *testing.T) {
 	cfg := Config{
-		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusOK, datasetBody),
+		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusOK, datasetBody, http.StatusNotFound, `{"error":"entity not found"}`),
 		GlebaURL:  stubUpstream(t, "/stats/", http.StatusNotFound, `{"error":"not found"}`),
 		NexusURL:  stubUpstream(t, "/croid/", http.StatusOK, datasetRels),
 	}
@@ -189,9 +200,70 @@ func TestDatasetPage(t *testing.T) {
 	}
 }
 
+func TestEntityPage(t *testing.T) {
+	cfg := Config{
+		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusOK, entityBody),
+		GlebaURL:  stubUpstream(t, "/stats/", http.StatusNotFound, `{"error":"not found"}`),
+		NexusURL:  stubUpstream(t, "/croid/", http.StatusOK, entityRels),
+	}
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/croid/"+entityCroid)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	for _, want := range []string{
+		"<title>Fondazione Cariplo · Entity " + entityCroid,
+		"<h1>Fondazione Cariplo",
+		"ROR ID",
+		`href="https://ror.org/01gb56c55"`,
+		"<dt>Country</dt><dd>IT</dd>",
+		"<dt>Status</dt><dd>active</dd>",
+		"funds",
+		`href="/croid/` + testCroid + `"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("entity page missing %q", want)
+		}
+	}
+	if strings.Contains(html, "Cited by") {
+		t.Error("entity page should not have a statistics section")
+	}
+	if strings.Contains(html, "not found") {
+		t.Error("entity page should not show not-found notices")
+	}
+}
+
+func TestEntityPageRetractionNotice(t *testing.T) {
+	cfg := Config{
+		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusOK, retractionBody),
+		GlebaURL:  stubUpstream(t, "/stats/", http.StatusNotFound, `{"error":"not found"}`),
+		NexusURL:  stubUpstream(t, "/croid/", http.StatusOK, retractionRels),
+	}
+	rec := do(t, newTestServerConfig(t, cfg), http.MethodGet, "/croid/"+retractionCroid)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	for _, want := range []string{
+		"<title>Entity " + retractionCroid,
+		"<h1>Entity",
+		"Retraction DOI",
+		`href="https://doi.org/10.1016/j.jcv.2024.106123"`,
+		"retracts",
+		`href="/croid/` + testCroid + `"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("retraction notice page missing %q", want)
+		}
+	}
+	if strings.Contains(html, "ROR ID") {
+		t.Error("retraction notice page should not show a ROR ID")
+	}
+}
+
 func TestCroidUpstreamDown(t *testing.T) {
 	cfg := Config{
-		AquiloURL: aquiloStub(t, http.StatusInternalServerError, "", http.StatusInternalServerError, ""),
+		AquiloURL: aquiloStub(t, http.StatusInternalServerError, "", http.StatusInternalServerError, "", http.StatusInternalServerError, ""),
 		GlebaURL:  stubUpstream(t, "/stats/", http.StatusInternalServerError, ""),
 		NexusURL:  stubUpstream(t, "/croid/", http.StatusInternalServerError, ""),
 	}
@@ -206,7 +278,7 @@ func TestCroidUpstreamDown(t *testing.T) {
 
 func TestCroidAquiloNotFound(t *testing.T) {
 	cfg := Config{
-		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusNotFound, `{"error":"dataset not found"}`),
+		AquiloURL: aquiloStub(t, http.StatusNotFound, `{"error":"croid not found"}`, http.StatusNotFound, `{"error":"dataset not found"}`, http.StatusNotFound, `{"error":"entity not found"}`),
 		GlebaURL:  stubUpstream(t, "/stats/", http.StatusOK, glebaBody),
 		NexusURL:  stubUpstream(t, "/croid/", http.StatusOK, nexusBody),
 	}

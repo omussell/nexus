@@ -64,3 +64,44 @@ func TestFulgoraMissingFile(t *testing.T) {
 		t.Error("expected error for missing database file")
 	}
 }
+
+func TestFulgoraEntityByCroid(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "fulgora.db")
+
+	conn, err := sql.Open("sqlite", "file:"+dbPath+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatalf("open seed db: %v", err)
+	}
+	if _, err := conn.Exec(`CREATE TABLE entities (
+		source     TEXT NOT NULL,
+		entity_id  TEXT NOT NULL,
+		croid      TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		PRIMARY KEY (source, entity_id)
+	)`); err != nil {
+		t.Fatalf("create entities: %v", err)
+	}
+	if _, err := conn.Exec(`INSERT INTO entities (source, entity_id, croid, created_at)
+		VALUES ('ror', 'https://ror.org/01gb56c55', 'entcroid123', '2026-12-31T00:00:00Z')`); err != nil {
+		t.Fatalf("insert entity: %v", err)
+	}
+	conn.Close()
+
+	fq, err := NewFulgoraQuery(dbPath)
+	if err != nil {
+		t.Fatalf("NewFulgoraQuery: %v", err)
+	}
+	defer fq.Close()
+
+	e, err := fq.EntityByCroid(context.Background(), "entcroid123")
+	if err != nil {
+		t.Fatalf("EntityByCroid: %v", err)
+	}
+	if e.Source != "ror" || e.EntityID != "https://ror.org/01gb56c55" {
+		t.Errorf("entity = %+v", e)
+	}
+
+	if _, err := fq.EntityByCroid(context.Background(), "missing"); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("missing croid: err = %v, want sql.ErrNoRows", err)
+	}
+}

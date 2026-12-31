@@ -137,3 +137,46 @@ func TestGet(t *testing.T) {
 		t.Fatalf("Get missing should be sql.ErrNoRows, got %v", err)
 	}
 }
+
+func TestUpsertEntities(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+
+	if err := s.UpsertEntities(ctx, "ror", map[string]string{
+		"https://ror.org/0000a1abc": "C1",
+		"https://ror.org/0000b2def": "C2",
+	}); err != nil {
+		t.Fatalf("UpsertEntities: %v", err)
+	}
+	got, err := s.EntityCroids(ctx, "ror")
+	if err != nil {
+		t.Fatalf("EntityCroids: %v", err)
+	}
+	if len(got) != 2 || got["https://ror.org/0000a1abc"] != "C1" || got["https://ror.org/0000b2def"] != "C2" {
+		t.Fatalf("EntityCroids = %v", got)
+	}
+
+	// Re-upserting an identifier replaces its CROID without duplicating the row.
+	if err := s.UpsertEntities(ctx, "ror", map[string]string{"https://ror.org/0000a1abc": "C1b"}); err != nil {
+		t.Fatalf("UpsertEntities overwrite: %v", err)
+	}
+	got, err = s.EntityCroids(ctx, "ror")
+	if err != nil {
+		t.Fatalf("EntityCroids: %v", err)
+	}
+	if len(got) != 2 || got["https://ror.org/0000a1abc"] != "C1b" {
+		t.Fatalf("after overwrite = %v", got)
+	}
+
+	// Sources do not leak into each other.
+	if err := s.UpsertEntities(ctx, "other", map[string]string{"x": "C3"}); err != nil {
+		t.Fatalf("UpsertEntities other: %v", err)
+	}
+	got, err = s.EntityCroids(ctx, "ror")
+	if err != nil {
+		t.Fatalf("EntityCroids ror: %v", err)
+	}
+	if _, ok := got["x"]; ok {
+		t.Fatalf("ror entities leaked: %v", got)
+	}
+}

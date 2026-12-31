@@ -121,7 +121,7 @@ Usage:
   aquilo <command> [arguments]
 
 Commands:
-  serve    Start HTTP server (GET /croid/{croid}?full=true, GET /relationships/{croid}, GET /dataset/{croid})
+  serve    Start HTTP server (GET /croid/{croid}?full=true, GET /relationships/{croid}, GET /dataset/{croid}, GET /entity/{croid})
   status   Show record counts
 
 Serve flags:

@@ -119,6 +119,18 @@ type Source interface {
 	ConvertParquet(data []byte) ([]byte, error)
 }
 
+// EntityIDSource is an optional interface for sources whose records carry
+// stable identifiers (ROR IDs, retraction DOIs, ...). When a source implements
+// it, the collector mints a CROID for every entity identifier and records the
+// identifier → CROID mapping in the entities table, so downstream systems can
+// reference individual records instead of the dataset as a whole.
+type EntityIDSource interface {
+	// EntityIDs returns the entity identifiers present in the NDJSON output
+	// produced by Process, deduplicated, in file order. data is the full
+	// output file content.
+	EntityIDs(data []byte) ([]string, error)
+}
+
 // Download fetches url to dest. It writes to a temporary file in the same
 // directory and renames into place, so a failed or interrupted download never
 // leaves a partial dest behind.

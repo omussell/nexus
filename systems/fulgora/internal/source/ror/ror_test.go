@@ -187,15 +187,16 @@ func TestConvertParquetROR(t *testing.T) {
 	// under locations[0].geonames_details, links[] of {type, value},
 	// external_ids[] of {type, all, preferred}, integer established.
 	ndjson := `{"id":"https://ror.org/02d439m40","names":[{"value":"UMHRI","types":["acronym"],"lang":null},{"value":"University Mental Health Research Institute","types":["ror_display","label"],"lang":"en"}],"types":["education"],"status":"active","locations":[{"geonames_details":{"country_code":"GR","country_name":"Greece"}}],"links":[{"type":"website","value":"https://www.epipsi.gr/"}],"external_ids":[{"type":"grid","all":["grid.1088.1"],"preferred":"grid.1088.1"},{"type":"isni","all":["0000 0004 0622 6844"],"preferred":null}],"established":1989}` + "\n" +
-		`{"id":"https://ror.org/00000002","names":[{"value":"Beta Institute","types":["label"],"lang":"en"}],"status":"active"}`
+		`{"id":"https://ror.org/00000002","names":[{"value":"Beta Institute","types":["label"],"lang":"en"}],"status":"active"}` + "\n" +
+		`{"id":"https://ror.org/00000003","names":[{"value":"Gamma Label","types":["label"],"lang":"en"},{"value":"Gamma Display","types":["ror_display","label"],"lang":"it"}],"status":"active"}`
 
 	pb, err := s.ConvertParquet([]byte(ndjson))
 	if err != nil {
 		t.Fatalf("ConvertParquet: %v", err)
 	}
 	rows := readParquetRows(t, pb)
-	if len(rows) != 2 {
-		t.Fatalf("rows = %d, want 2", len(rows))
+	if len(rows) != 3 {
+		t.Fatalf("rows = %d, want 3", len(rows))
 	}
 
 	r0 := rows[0]
@@ -242,6 +243,16 @@ func TestConvertParquetROR(t *testing.T) {
 	if r1.Country != "" || r1.Status != "active" || r1.Established != 0 {
 		t.Errorf("row 1 = %+v", r1)
 	}
+
+	// The third record lists a plain label before the ror_display entry: the
+	// ror_display name still wins.
+	r2 := rows[2]
+	if r2.Name != "Gamma Display" {
+		t.Errorf("name = %q, want the ror_display name despite the earlier label", r2.Name)
+	}
+	if len(r2.Labels) != 2 {
+		t.Errorf("labels = %v, want both label entries", r2.Labels)
+	}
 }
 
 func TestConvertParquetROREmpty(t *testing.T) {
@@ -270,6 +281,29 @@ func readParquetRows(t *testing.T, pb []byte) []ROROrganization {
 			t.Fatalf("read parquet: %v", err)
 		}
 		rows = append(rows, row)
+	}
+}
+
+func TestEntityIDs(t *testing.T) {
+	s := New()
+	data := []byte(`{"id":"https://ror.org/0000a1abc","names":[]}
+{"id":"https://ror.org/0000b2def"}
+{"id":"https://ror.org/0000a1abc"}
+not json at all
+{"names":[]}
+`)
+	ids, err := s.EntityIDs(data)
+	if err != nil {
+		t.Fatalf("EntityIDs: %v", err)
+	}
+	want := []string{"https://ror.org/0000a1abc", "https://ror.org/0000b2def"}
+	if len(ids) != len(want) {
+		t.Fatalf("ids = %v, want %v", ids, want)
+	}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Errorf("ids[%d] = %q, want %q", i, ids[i], want[i])
+		}
 	}
 }
 

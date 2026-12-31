@@ -65,8 +65,9 @@ func New(cfg Config, logf func(format string, args ...any)) (*Server, error) {
 //
 //	GET /                -> lookup home page
 //	GET /croid           -> redirect to the canonical /croid/{croid} page
-//	GET /croid/{croid}   -> the article page for one CROID, or the dataset
-//	                       page when the CROID is a fulgora dataset
+//	GET /croid/{croid}   -> the article page for one CROID, the dataset page
+//	                       when the CROID is a fulgora dataset, or the entity
+//	                       page when it is a fulgora entity record
 //	GET /static/{file}   -> embedded styles and scripts
 //	GET /healthz         -> liveness probe
 func (s *Server) Handler() http.Handler {
@@ -136,6 +137,20 @@ type datasetData struct {
 	Output       string
 }
 
+type entityView struct {
+	Croid string
+	Data  entityData
+	Rels  section[relsView]
+}
+
+type entityData struct {
+	Source   string
+	EntityID string
+	Name     string
+	Country  string
+	Status   string
+}
+
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "home", nil)
 }
@@ -157,21 +172,24 @@ func (s *Server) handleCroid(w http.ResponseWriter, r *http.Request) {
 		art  *Article
 		aErr error
 		ds   *Dataset
+		ent  *Entity
 		st   *Stats
 		sErr error
 		rels []Relationship
 		rErr error
 	)
-	wg.Add(4)
+	wg.Add(5)
 	go func() { defer wg.Done(); art, aErr = s.up.Article(ctx, croid) }()
 	go func() { defer wg.Done(); ds, _ = s.up.Dataset(ctx, croid) }()
+	go func() { defer wg.Done(); ent, _ = s.up.Entity(ctx, croid) }()
 	go func() { defer wg.Done(); st, sErr = s.up.Stats(ctx, croid) }()
 	go func() { defer wg.Done(); rels, rErr = s.up.Relationships(ctx, croid) }()
 	wg.Wait()
 
 	// A CROID names one entity: an article when aquilo holds a nauvis
-	// record, otherwise a fulgora dataset when the registry knows it.
-	// Neither (or both unreachable) falls back to the article page with
+	// record, otherwise a fulgora dataset when the registry knows it,
+	// otherwise a fulgora entity record (e.g. a ROR organization).
+	// None of them (or all unreachable) falls back to the article page with
 	// per-section notices.
 	if art != nil {
 		s.render(w, http.StatusOK, "croid", croidView{
@@ -191,6 +209,20 @@ func (s *Server) handleCroid(w http.ResponseWriter, r *http.Request) {
 				CollectedAt:  ds.CollectedAt,
 				InitialInput: ds.InitialInput,
 				Output:       ds.Output,
+			},
+			Rels: buildRels(rels, rErr),
+		})
+		return
+	}
+	if ent != nil {
+		s.render(w, http.StatusOK, "entity", entityView{
+			Croid: croid,
+			Data: entityData{
+				Source:   ent.Source,
+				EntityID: ent.EntityID,
+				Name:     ent.Name,
+				Country:  ent.Country,
+				Status:   ent.Status,
 			},
 			Rels: buildRels(rels, rErr),
 		})

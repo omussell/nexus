@@ -18,6 +18,13 @@ type Dataset struct {
 	Croid        sql.NullString
 }
 
+type Entity struct {
+	Source    string
+	EntityID  string
+	Croid     string
+	CreatedAt string
+}
+
 type Latest struct {
 	Source    string
 	Version   string

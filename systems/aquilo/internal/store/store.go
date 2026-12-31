@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -42,6 +43,11 @@ func (n *NauvisQuery) Record(ctx context.Context, croid string) (*client.NauvisR
 	return &rec, err
 }
 
+// RorOrg returns the ROR organization row for a ROR ID, or sql.ErrNoRows.
+func (n *NauvisQuery) RorOrg(ctx context.Context, rorID string) (client.ROROrg, error) {
+	return n.client.RORByID(ctx, rorID)
+}
+
 // RelationshipQuery provides access to relationship triples from nexus SQLite.
 type RelationshipQuery struct {
 	conn *sql.DB
@@ -76,6 +82,19 @@ type Relationship struct {
 	CreatedAt    string `json:"created_at"`
 }
 
+// reciprocalRelationship maps each relationship type to the type stating the
+// same fact from the other side. Reciprocal pairs are stored as two directed
+// edges; when listing one CROID, the incoming phrasing of a pair is dropped
+// because the outgoing row already states it from the queried entity's
+// perspective. Types without an entry (e.g. ror_affiliation) are
+// one-directional and never suppressed.
+var reciprocalRelationship = map[string]string{
+	"is-funded-by":    "funds",
+	"funds":           "is-funded-by",
+	"is-retracted-by": "retracts",
+	"retracts":        "is-retracted-by",
+}
+
 // ByCroid returns all relationship entries where the given CROID participates.
 // Matches the nexus response format: croid is always the queried CROID,
 // related_croid is the other side.
@@ -93,12 +112,14 @@ func (r *RelationshipQuery) ByCroid(ctx context.Context, croid string) ([]Relati
 	if err != nil {
 		return nil, err
 	}
+	outKeys := make(map[string]bool)
 	for rows.Next() {
 		var e Relationship
 		if err := rows.Scan(&e.Croid, &e.Relationship, &e.RelatedCroid, &e.CreatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		outKeys[e.RelatedCroid+"\x00"+e.Relationship] = true
 		entries = append(entries, e)
 	}
 	rows.Close()
@@ -119,6 +140,10 @@ func (r *RelationshipQuery) ByCroid(ctx context.Context, croid string) ([]Relati
 		if err := rows.Scan(&e.Croid, &e.Relationship, &e.RelatedCroid, &e.CreatedAt); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		// Drop the incoming phrasing of a reciprocal pair.
+		if rec, ok := reciprocalRelationship[e.Relationship]; ok && outKeys[e.RelatedCroid+"\x00"+rec] {
+			continue
 		}
 		entries = append(entries, e)
 	}
@@ -210,6 +235,31 @@ func (s *Store) RelationshipCount(ctx context.Context) (int64, error) {
 // DatasetByCroid returns the fulgora dataset for a CROID.
 func (s *Store) DatasetByCroid(ctx context.Context, croid string) (*Dataset, error) {
 	return s.fulgora.ByCroid(ctx, croid)
+}
+
+// EntityByCroid returns the fulgora entity for a CROID. ROR entities are
+// enriched with the organization's display name, country and status from
+// the vulcanus ror table; a missing ror row leaves those fields empty.
+func (s *Store) EntityByCroid(ctx context.Context, croid string) (*Entity, error) {
+	e, err := s.fulgora.EntityByCroid(ctx, croid)
+	if err != nil {
+		return nil, err
+	}
+	if e.Source == "ror" {
+		if o, err := s.nauvis.RorOrg(ctx, e.EntityID); err == nil {
+			var rec struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal([]byte(o.Record), &rec) == nil {
+				e.Name = rec.Name
+			}
+			if e.Name == "" && len(o.Names) > 0 {
+				e.Name = o.Names[0]
+			}
+			e.Country, e.Status = o.Country, o.Status
+		}
+	}
+	return e, nil
 }
 
 func toStrings(errs ...error) []string {

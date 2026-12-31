@@ -14,8 +14,10 @@ type Querier interface {
 	GetLatest(ctx context.Context, source string) (GetLatestRow, error)
 	InsertDataset(ctx context.Context, arg InsertDatasetParams) (sql.Result, error)
 	ListDatasetsBySource(ctx context.Context, source string) ([]Dataset, error)
+	ListEntities(ctx context.Context, source string) ([]ListEntitiesRow, error)
 	ListLatest(ctx context.Context) ([]ListLatestRow, error)
 	UpdateCroid(ctx context.Context, arg UpdateCroidParams) error
+	UpsertEntity(ctx context.Context, arg UpsertEntityParams) error
 	UpsertLatest(ctx context.Context, arg UpsertLatestParams) error
 }
 

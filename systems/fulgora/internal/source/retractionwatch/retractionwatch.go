@@ -267,6 +267,33 @@ func (s *Source) ConvertParquet(data []byte) ([]byte, error) {
 	return marshalRows(rows)
 }
 
+// EntityIDs implements source.EntityIDSource: it returns the RetractionDOI
+// (the DOI of the retraction notice) of every record that has one,
+// deduplicated, in file order. One notice can retract several papers, so a
+// DOI appears once no matter how many records carry it. Records that do not
+// parse or have no RetractionDOI are skipped, mirroring ConvertParquet.
+func (s *Source) EntityIDs(data []byte) ([]string, error) {
+	var ids []string
+	seen := make(map[string]bool)
+	for _, line := range bytes.Split(data, []byte{'\n'}) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(line, &obj); err != nil {
+			continue
+		}
+		id := strField(obj, "RetractionDOI")
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
 // strField and marshalRows are shared helpers.
 
 func strField(obj map[string]json.RawMessage, key string) string {

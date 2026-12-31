@@ -121,6 +121,16 @@ func setupDuckDB(t *testing.T, db *sql.DB) {
 	}
 }
 
+// Entity CROIDs seeded by setupFulgoraDB for the identifiers used in
+// setupDuckDB: ROR IDs '01234abcd' (NSF) and '05678efgh' (MIT), plus the
+// retraction notice DOI '10.99/retraction'.
+const (
+	orgNSF    = "fulgora_orga_croidxxxxxxxxxxxxxxx"
+	orgMIT    = "fulgora_orgb_croidxxxxxxxxxxxxxxx"
+	orgC      = "fulgora_orgc_croidxxxxxxxxxxxxxxx"
+	noticeRet = "fulgora_notic_croidxxxxxxxxxxxxxxx"
+)
+
 func setupFulgoraDB(t *testing.T, db *sql.DB, rorCroid, retrCroid string) {
 	t.Helper()
 	_, err := db.Exec(`
@@ -138,6 +148,13 @@ func setupFulgoraDB(t *testing.T, db *sql.DB, rorCroid, retrCroid string) {
 			source TEXT PRIMARY KEY,
 			version TEXT NOT NULL,
 			dataset_id INTEGER NOT NULL REFERENCES datasets (id)
+		);
+		CREATE TABLE entities (
+			source TEXT NOT NULL,
+			entity_id TEXT NOT NULL,
+			croid TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			PRIMARY KEY (source, entity_id)
 		);
 	`)
 	if err != nil {
@@ -160,6 +177,16 @@ func setupFulgoraDB(t *testing.T, db *sql.DB, rorCroid, retrCroid string) {
 	`)
 	if err != nil {
 		t.Fatalf("insert fulgora latest: %v", err)
+	}
+
+	_, err = db.Exec(`
+		INSERT INTO entities (source, entity_id, croid, created_at) VALUES
+			('ror', '01234abcd', ?, '2024-01-01T00:00:00Z'),
+			('ror', '05678efgh', ?, '2024-01-01T00:00:00Z'),
+			('retractionwatch', '10.99/retraction', ?, '2024-01-01T00:00:00Z');
+	`, orgNSF, orgMIT, noticeRet)
+	if err != nil {
+		t.Fatalf("insert fulgora entities: %v", err)
 	}
 }
 
@@ -195,7 +222,9 @@ func TestRunGeneratesRelationships(t *testing.T) {
 			t.Fatalf("expected 5 relationships, got %d", len(all))
 		}
 
-		// Nauvis item 1 → ROR dataset (is-funded-by / funds).
+		// Nauvis item 1 → ROR organization entity (is-funded-by / funds),
+		// item 2 → ROR organization entity (ror_affiliation),
+		// item 3 → retraction notice entity (is-retracted-by / retracts).
 		foundRorFunder := false
 		foundFunds := false
 		foundRorAffil := false
@@ -204,11 +233,11 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		for _, r := range all {
 			if r.Source == "nauvis1croidxxxxxxxxxxxxxxxxxxxxxx" && r.Relationship == "is-funded-by" {
 				foundRorFunder = true
-				if r.Target != "fulgora_ror_croidxxxxxxxxxxxxxxxxxxxx" {
-					t.Fatalf("is-funded-by target = %q, want fulgora_ror_croidxxxxxxxxxxxxxxxxxxxx", r.Target)
+				if r.Target != orgNSF {
+					t.Fatalf("is-funded-by target = %q, want %q", r.Target, orgNSF)
 				}
 			}
-			if r.Source == "fulgora_ror_croidxxxxxxxxxxxxxxxxxxxx" && r.Relationship == "funds" {
+			if r.Source == orgNSF && r.Relationship == "funds" {
 				foundFunds = true
 				if r.Target != "nauvis1croidxxxxxxxxxxxxxxxxxxxxxx" {
 					t.Fatalf("funds target = %q, want nauvis1croidxxxxxxxxxxxxxxxxxxxxxx", r.Target)
@@ -216,17 +245,17 @@ func TestRunGeneratesRelationships(t *testing.T) {
 			}
 			if r.Source == "nauvis2croidxxxxxxxxxxxxxxxxxxxxxx" && r.Relationship == "ror_affiliation" {
 				foundRorAffil = true
-				if r.Target != "fulgora_ror_croidxxxxxxxxxxxxxxxxxxxx" {
-					t.Fatalf("ror_affiliation target = %q, want fulgora_ror_croidxxxxxxxxxxxxxxxxxxxx", r.Target)
+				if r.Target != orgMIT {
+					t.Fatalf("ror_affiliation target = %q, want %q", r.Target, orgMIT)
 				}
 			}
 			if r.Source == "nauvis3croidxxxxxxxxxxxxxxxxxxxxxx" && r.Relationship == "is-retracted-by" {
 				foundIsRetractedBy = true
-				if r.Target != "fulgora_retr_croidxxxxxxxxxxxxxxxxxxxx" {
-					t.Fatalf("is-retracted-by target = %q, want fulgora_retr_croidxxxxxxxxxxxxxxxxxxxx", r.Target)
+				if r.Target != noticeRet {
+					t.Fatalf("is-retracted-by target = %q, want %q", r.Target, noticeRet)
 				}
 			}
-			if r.Source == "fulgora_retr_croidxxxxxxxxxxxxxxxxxxxx" && r.Relationship == "retracts" {
+			if r.Source == noticeRet && r.Relationship == "retracts" {
 				foundRetracts = true
 				if r.Target != "nauvis3croidxxxxxxxxxxxxxxxxxxxxxx" {
 					t.Fatalf("retracts target = %q, want nauvis3croidxxxxxxxxxxxxxxxxxxxxxx", r.Target)
@@ -375,6 +404,13 @@ func TestRunGeneratesRelationships(t *testing.T) {
 				version TEXT NOT NULL,
 				dataset_id INTEGER NOT NULL REFERENCES datasets (id)
 			);
+			CREATE TABLE entities (
+				source TEXT NOT NULL,
+				entity_id TEXT NOT NULL,
+				croid TEXT NOT NULL,
+				created_at TEXT NOT NULL,
+				PRIMARY KEY (source, entity_id)
+			);
 		`)
 		if err != nil {
 			t.Fatalf("create fulgora tables: %v", err)
@@ -383,7 +419,9 @@ func TestRunGeneratesRelationships(t *testing.T) {
 			INSERT INTO datasets (source, version, collected_at, initial_input, output, croid) VALUES
 				('ror', '1.63', '2024-01-01T00:00:00Z', 'input/ror', 'output/ror', 'fulgora_ror_croidxxxxxxxxxxxxxxxxxxxx');
 			INSERT INTO latest (source, version, dataset_id) VALUES ('ror', '1.63', 1);
-		`)
+			INSERT INTO entities (source, entity_id, croid, created_at) VALUES
+				('ror', '01', ?, '2024-01-01T00:00:00Z');
+		`, orgC)
 		if err != nil {
 			t.Fatalf("insert fulgora: %v", err)
 		}
@@ -408,6 +446,223 @@ func TestRunGeneratesRelationships(t *testing.T) {
 		}
 		if all[0].Relationship != "funds" && all[1].Relationship != "funds" {
 			t.Fatalf("missing funds, got %v", relationships)
+		}
+		for _, r := range all {
+			if r.Target != orgC && r.Source != orgC {
+				t.Fatalf("relationship endpoints = %q → %q, want the organization CROID %q", r.Source, r.Target, orgC)
+			}
+		}
+	})
+
+	t.Run("ror id without entity croid produces no relationship", func(t *testing.T) {
+		tmpDir := t.TempDir()
+
+		vulcanusPath := filepath.Join(tmpDir, "vulcanus.duckdb")
+		fulgoraPath := filepath.Join(tmpDir, "fulgora.db")
+		nexusPath := filepath.Join(tmpDir, "nexus.db")
+
+		vulcanusDB := openDuckDB(t, vulcanusPath)
+		_, err := vulcanusDB.Exec(`
+			CREATE TABLE nauvis (record JSON, croid TEXT, doi TEXT);
+			CREATE TABLE ror_funder_matches (nauvis_item_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
+			CREATE TABLE ror_affiliation_matches (nauvis_item_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
+			CREATE TABLE retractionwatch (record JSON, original_paper_doi TEXT, retraction_doi TEXT);
+		`)
+		if err != nil {
+			t.Fatalf("create tables: %v", err)
+		}
+		_, err = vulcanusDB.Exec(`
+			INSERT INTO nauvis (croid, doi, record) VALUES ('nauvis1croidxxxxxxxxxxxxxxxxxxxxxx', '10.1/test', '{}');
+			INSERT INTO ror_funder_matches (nauvis_item_doi, name, ror_id, ror_name, confidence) VALUES ('10.1/test', 'NSF', '01234abcd', 'NSO', 98.0);
+		`)
+		if err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+
+		// Fulgora has the ROR dataset but no entity CROID for '01234abcd'.
+		fulgoraDB := openSQLiteDB(t, fulgoraPath)
+		_, err = fulgoraDB.Exec(`
+			CREATE TABLE datasets (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				source TEXT NOT NULL,
+				version TEXT NOT NULL,
+				collected_at TEXT NOT NULL,
+				initial_input TEXT NOT NULL,
+				output TEXT NOT NULL,
+				croid TEXT,
+				UNIQUE (source, version)
+			);
+			CREATE TABLE latest (
+				source TEXT PRIMARY KEY,
+				version TEXT NOT NULL,
+				dataset_id INTEGER NOT NULL REFERENCES datasets (id)
+			);
+			CREATE TABLE entities (
+				source TEXT NOT NULL,
+				entity_id TEXT NOT NULL,
+				croid TEXT NOT NULL,
+				created_at TEXT NOT NULL,
+				PRIMARY KEY (source, entity_id)
+			);
+			INSERT INTO datasets (source, version, collected_at, initial_input, output, croid) VALUES
+				('ror', '1.63', '2024-01-01T00:00:00Z', 'input/ror', 'output/ror', 'fulgora_ror_croidxxxxxxxxxxxxxxxxxxxx');
+			INSERT INTO latest (source, version, dataset_id) VALUES ('ror', '1.63', 1);
+		`)
+		if err != nil {
+			t.Fatalf("insert fulgora: %v", err)
+		}
+
+		nexusStore := openNexusStore(t, nexusPath)
+
+		ctx := context.Background()
+		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
+			t.Fatalf("fetcher.Run: %v", err)
+		}
+
+		all, err := nexusStore.ListAll(ctx)
+		if err != nil {
+			t.Fatalf("ListAll: %v", err)
+		}
+		if len(all) != 0 {
+			t.Fatalf("expected 0 relationships, got %d", len(all))
+		}
+	})
+
+	t.Run("retraction doi without entity croid produces no relationship", func(t *testing.T) {
+		tmpDir := t.TempDir()
+
+		vulcanusPath := filepath.Join(tmpDir, "vulcanus.duckdb")
+		fulgoraPath := filepath.Join(tmpDir, "fulgora.db")
+		nexusPath := filepath.Join(tmpDir, "nexus.db")
+
+		vulcanusDB := openDuckDB(t, vulcanusPath)
+		_, err := vulcanusDB.Exec(`
+			CREATE TABLE nauvis (record JSON, croid TEXT, doi TEXT);
+			CREATE TABLE ror_funder_matches (nauvis_item_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
+			CREATE TABLE ror_affiliation_matches (nauvis_item_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
+			CREATE TABLE retractionwatch (record JSON, original_paper_doi TEXT, retraction_doi TEXT);
+		`)
+		if err != nil {
+			t.Fatalf("create tables: %v", err)
+		}
+		_, err = vulcanusDB.Exec(`
+			INSERT INTO nauvis (croid, doi, record) VALUES ('nauvis3croidxxxxxxxxxxxxxxxxxxxxxx', '10.3/test', '{}');
+			INSERT INTO retractionwatch (original_paper_doi, retraction_doi, record) VALUES
+				('10.3/test', '10.99/unknown', '{"reason":"Error"}'),
+				('10.3/test', '', '{"reason":"Error"}');
+		`)
+		if err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+
+		// Fulgora has the retractionwatch dataset but no entity CROIDs for it.
+		fulgoraDB := openSQLiteDB(t, fulgoraPath)
+		_, err = fulgoraDB.Exec(`
+			CREATE TABLE datasets (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				source TEXT NOT NULL,
+				version TEXT NOT NULL,
+				collected_at TEXT NOT NULL,
+				initial_input TEXT NOT NULL,
+				output TEXT NOT NULL,
+				croid TEXT,
+				UNIQUE (source, version)
+			);
+			CREATE TABLE latest (
+				source TEXT PRIMARY KEY,
+				version TEXT NOT NULL,
+				dataset_id INTEGER NOT NULL REFERENCES datasets (id)
+			);
+			CREATE TABLE entities (
+				source TEXT NOT NULL,
+				entity_id TEXT NOT NULL,
+				croid TEXT NOT NULL,
+				created_at TEXT NOT NULL,
+				PRIMARY KEY (source, entity_id)
+			);
+			INSERT INTO datasets (source, version, collected_at, initial_input, output, croid) VALUES
+				('retractionwatch', '2026-08-15', '2024-01-01T00:00:00Z', 'input/retr', 'output/retr', 'fulgora_retr_croidxxxxxxxxxxxxxxxxxxxx');
+			INSERT INTO latest (source, version, dataset_id) VALUES ('retractionwatch', '2026-08-15', 1);
+		`)
+		if err != nil {
+			t.Fatalf("insert fulgora: %v", err)
+		}
+
+		nexusStore := openNexusStore(t, nexusPath)
+
+		ctx := context.Background()
+		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
+			t.Fatalf("fetcher.Run: %v", err)
+		}
+
+		all, err := nexusStore.ListAll(ctx)
+		if err != nil {
+			t.Fatalf("ListAll: %v", err)
+		}
+		if len(all) != 0 {
+			t.Fatalf("expected 0 relationships, got %d", len(all))
+		}
+	})
+
+	t.Run("one notice retracting two papers links both", func(t *testing.T) {
+		tmpDir := t.TempDir()
+
+		vulcanusPath := filepath.Join(tmpDir, "vulcanus.duckdb")
+		fulgoraPath := filepath.Join(tmpDir, "fulgora.db")
+		nexusPath := filepath.Join(tmpDir, "nexus.db")
+
+		vulcanusDB := openDuckDB(t, vulcanusPath)
+		_, err := vulcanusDB.Exec(`
+			CREATE TABLE nauvis (record JSON, croid TEXT, doi TEXT);
+			CREATE TABLE ror_funder_matches (nauvis_item_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
+			CREATE TABLE ror_affiliation_matches (nauvis_item_doi TEXT, name TEXT, ror_id TEXT, ror_name TEXT, confidence DOUBLE);
+			CREATE TABLE retractionwatch (record JSON, original_paper_doi TEXT, retraction_doi TEXT);
+		`)
+		if err != nil {
+			t.Fatalf("create tables: %v", err)
+		}
+		_, err = vulcanusDB.Exec(`
+			INSERT INTO nauvis (croid, doi, record) VALUES
+				('nauvis3croidxxxxxxxxxxxxxxxxxxxxxx', '10.3/test', '{}'),
+				('nauvis4croidxxxxxxxxxxxxxxxxxxxxxx', '10.4/test', '{}');
+			INSERT INTO retractionwatch (original_paper_doi, retraction_doi, record) VALUES
+				('10.3/test', '10.99/retraction', '{"reason":"Error"}'),
+				('10.4/test', '10.99/retraction', '{"reason":"Error"}');
+		`)
+		if err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+
+		fulgoraDB := openSQLiteDB(t, fulgoraPath)
+		setupFulgoraDB(t, fulgoraDB,
+			"fulgora_ror_croidxxxxxxxxxxxxxxxxxxxx",
+			"fulgora_retr_croidxxxxxxxxxxxxxxxxxxxx")
+
+		nexusStore := openNexusStore(t, nexusPath)
+
+		ctx := context.Background()
+		if err := fetcher.Run(ctx, vulcanusPath, fulgoraPath, nexusStore, nil); err != nil {
+			t.Fatalf("fetcher.Run: %v", err)
+		}
+
+		all, err := nexusStore.ListAll(ctx)
+		if err != nil {
+			t.Fatalf("ListAll: %v", err)
+		}
+		// 2 papers × (is-retracted-by + retracts), all against the one notice.
+		if len(all) != 4 {
+			t.Fatalf("expected 4 relationships, got %d", len(all))
+		}
+		for _, r := range all {
+			if r.Relationship != "is-retracted-by" && r.Relationship != "retracts" {
+				t.Fatalf("unexpected relationship %q", r.Relationship)
+			}
+			if r.Relationship == "is-retracted-by" && r.Target != noticeRet {
+				t.Fatalf("is-retracted-by target = %q, want %q", r.Target, noticeRet)
+			}
+			if r.Relationship == "retracts" && r.Source != noticeRet {
+				t.Fatalf("retracts source = %q, want %q", r.Source, noticeRet)
+			}
 		}
 	})
 }

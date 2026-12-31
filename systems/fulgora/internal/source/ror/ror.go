@@ -289,6 +289,32 @@ func (s *Source) ConvertParquet(data []byte) ([]byte, error) {
 	return marshalRows(rows)
 }
 
+// EntityIDs implements source.EntityIDSource: it returns the ROR ID (the
+// dump's "id" field) of every organization record in the NDJSON output,
+// deduplicated, in file order. Records that do not parse or have no id are
+// skipped, mirroring ConvertParquet.
+func (s *Source) EntityIDs(data []byte) ([]string, error) {
+	var ids []string
+	seen := make(map[string]bool)
+	for _, line := range bytes.Split(data, []byte{'\n'}) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(line, &obj); err != nil {
+			continue
+		}
+		id := strField(obj, "id")
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
 // dumpName is one entry of a ROR record's names array.
 type dumpName struct {
 	Value string   `json:"value"`
@@ -330,26 +356,32 @@ func orgFrom(obj map[string]json.RawMessage) ROROrganization {
 	// every name value is kept in Names.
 	var names []dumpName
 	if err := unmarshalField(obj, "names", &names); err == nil {
+		var display, label string
 		for _, n := range names {
 			if n.Value == "" {
 				continue
 			}
 			r.Names = append(r.Names, n.Value)
-			if hasType(n.Types, "ror_display") && r.Name == "" {
-				r.Name = n.Value
+			if hasType(n.Types, "ror_display") && display == "" {
+				display = n.Value
 			}
 			if hasType(n.Types, "acronym") && r.Acronym == "" {
 				r.Acronym = n.Value
 			}
 			if hasType(n.Types, "label") {
 				r.Labels = append(r.Labels, n.Value)
-				if r.Name == "" {
-					r.Name = n.Value
+				if label == "" {
+					label = n.Value
 				}
 			}
 			if hasType(n.Types, "alias") {
 				r.Aliases = append(r.Aliases, n.Value)
 			}
+		}
+		if display != "" {
+			r.Name = display
+		} else {
+			r.Name = label
 		}
 	}
 

@@ -1,18 +1,23 @@
 package collect
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	_ "modernc.org/sqlite"
 
+	"github.com/nexus/croid/client"
 	"github.com/nexus/fulgora/internal/db"
 	"github.com/nexus/fulgora/internal/migrate"
 	"github.com/nexus/fulgora/internal/source"
@@ -155,6 +160,179 @@ func TestCollectDownloadFailureLeavesNoFile(t *testing.T) {
 	// Ensure nothing was recorded for this source.
 	if _, err := s.Latest(context.Background(), "faildl"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("expected sql.ErrNoRows, got %v", err)
+	}
+}
+
+// fakeEntitySource is a fakeSource whose records carry entity ids; its
+// Process writes one NDJSON record per id.
+type fakeEntitySource struct {
+	name    string
+	latest  *source.Latest
+	ids     []string
+	lastOut string
+}
+
+func (f *fakeEntitySource) Name() string { return f.name }
+func (f *fakeEntitySource) CheckLatest(ctx context.Context) (*source.Latest, error) {
+	return f.latest, nil
+}
+func (f *fakeEntitySource) Process(ctx context.Context, version, rawPath, outRoot string) (string, error) {
+	if err := os.MkdirAll(outRoot, 0o755); err != nil {
+		return "", err
+	}
+	out := filepath.Join(outRoot, f.name+"-"+version+".json")
+	var buf bytes.Buffer
+	for _, id := range f.ids {
+		line, err := json.Marshal(map[string]string{"id": id})
+		if err != nil {
+			return "", err
+		}
+		buf.Write(line)
+		buf.WriteByte('\n')
+	}
+	if err := os.WriteFile(out, buf.Bytes(), 0o644); err != nil {
+		return "", err
+	}
+	f.lastOut = out
+	return out, nil
+}
+func (f *fakeEntitySource) ConvertParquet(data []byte) ([]byte, error) { return data, nil }
+func (f *fakeEntitySource) EntityIDs(data []byte) ([]string, error) {
+	var ids []string
+	seen := make(map[string]bool)
+	for _, line := range bytes.Split(data, []byte{'\n'}) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		var obj struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(line, &obj); err != nil || obj.ID == "" || seen[obj.ID] {
+			continue
+		}
+		seen[obj.ID] = true
+		ids = append(ids, obj.ID)
+	}
+	return ids, nil
+}
+
+// croidStub returns a CROID service stub and a mint counter. Each mint gets a
+// distinct CROID of the form STUB-<n>-<crotype>.
+func croidStub(t *testing.T) (*client.Client, func() int) {
+	t.Helper()
+	var mu sync.Mutex
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req client.MintRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode mint request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		n++
+		c := fmt.Sprintf("STUB-%04d-%s", n, req.CroType)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(client.MintResponse{
+			Croid: c, CroType: req.CroType, CroValue: req.CroValue, System: req.System,
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return client.New(srv.URL, "fulgora-test"), func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return n
+	}
+}
+
+func TestCollectMintsEntityCroids(t *testing.T) {
+	dl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("filebytes"))
+	}))
+	defer dl.Close()
+
+	cloidCli, mints := croidStub(t)
+	src := &fakeEntitySource{
+		name:   "ents",
+		latest: &source.Latest{Version: "1.0", URL: dl.URL + "/v1.0.zip", Filename: "v1.0.zip"},
+		ids:    []string{"https://ror.org/0000a1abc", "https://ror.org/0000b2def", "https://ror.org/0000a1abc"},
+	}
+	root := t.TempDir()
+	s := openStore(t)
+
+	res, err := Collect(context.Background(), src, s, root, "", cloidCli)
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if res.Skipped {
+		t.Fatal("first collect should not be skipped")
+	}
+	// One dataset CROID plus two entity CROIDs; the duplicate id is not minted twice.
+	if got := mints(); got != 3 {
+		t.Errorf("mint calls = %d, want 3", got)
+	}
+	have, err := s.EntityCroids(context.Background(), "ents")
+	if err != nil {
+		t.Fatalf("EntityCroids: %v", err)
+	}
+	if len(have) != 2 {
+		t.Fatalf("entities = %v, want 2", have)
+	}
+	for _, id := range []string{"https://ror.org/0000a1abc", "https://ror.org/0000b2def"} {
+		if have[id] == "" {
+			t.Errorf("no croid for %s", id)
+		}
+	}
+}
+
+func TestCollectBackfillsEntityCroidsOnSkip(t *testing.T) {
+	src := &fakeEntitySource{
+		name:   "back",
+		latest: &source.Latest{Version: "1.0", URL: "https://example/x.zip", Filename: "x.zip"},
+		ids:    []string{"https://ror.org/0000a1abc"},
+	}
+	root := t.TempDir()
+	s := openStore(t)
+	ctx := context.Background()
+
+	// The output file exists on disk from a previous collect; the version is recorded.
+	out := filepath.Join(root, "back", "output", "back-1.0.json")
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, []byte(`{"id":"https://ror.org/0000a1abc"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Record(ctx, store.Dataset{Source: "back", Version: "1.0", Output: out}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	cloidCli, mints := croidStub(t)
+	res, err := Collect(ctx, src, s, root, "", cloidCli)
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if !res.Skipped {
+		t.Fatal("should be skipped")
+	}
+	have, err := s.EntityCroids(ctx, "back")
+	if err != nil {
+		t.Fatalf("EntityCroids: %v", err)
+	}
+	if len(have) != 1 || have["https://ror.org/0000a1abc"] == "" {
+		t.Fatalf("entities = %v, want the seeded id", have)
+	}
+	first := mints()
+
+	// A second fetch mints nothing new.
+	if _, err := Collect(ctx, src, s, root, "", cloidCli); err != nil {
+		t.Fatalf("Collect again: %v", err)
+	}
+	if got := mints(); got != first {
+		t.Errorf("second fetch minted %d more croids, want 0", got-first)
 	}
 }
 

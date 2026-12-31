@@ -197,3 +197,70 @@ func TestHandleHealth(t *testing.T) {
 		t.Fatalf("expected status ok, got %q", body["status"])
 	}
 }
+
+func TestHandleCroid_ReciprocalSuppression(t *testing.T) {
+	tmpDir := t.TempDir()
+	st := openNexusStore(t, tmpDir+"/nexus.db")
+	ctx := context.Background()
+
+	article := "testcroidaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	org := "testcroidbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+	// The fact "the article is funded by the org" is stored as a pair.
+	if _, _, err := st.Insert(ctx, store.Relationship{Source: article, Target: org, Relationship: "is-funded-by"}); err != nil {
+		t.Fatalf("insert is-funded-by: %v", err)
+	}
+	if _, _, err := st.Insert(ctx, store.Relationship{Source: org, Target: article, Relationship: "funds"}); err != nil {
+		t.Fatalf("insert funds: %v", err)
+	}
+	// A one-directional relationship.
+	if _, _, err := st.Insert(ctx, store.Relationship{Source: article, Target: org, Relationship: "ror_affiliation"}); err != nil {
+		t.Fatalf("insert ror_affiliation: %v", err)
+	}
+
+	srv := server.New(st, nil)
+	handler := srv.Handler()
+
+	get := func(croid string) map[string]string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/croid/"+croid, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		var entries []relEntry
+		if err := json.Unmarshal(rec.Body.Bytes(), &entries); err != nil {
+			t.Fatalf("parse JSON: %v", err)
+		}
+		rels := make(map[string]string, len(entries))
+		for _, e := range entries {
+			rels[e.Relationship] = e.RelatedCroid
+		}
+		return rels
+	}
+
+	// The article page states the fact from the article's perspective.
+	rels := get(article)
+	if rels["is-funded-by"] != org {
+		t.Errorf("article: is-funded-by = %q, want %q", rels["is-funded-by"], org)
+	}
+	if _, ok := rels["funds"]; ok {
+		t.Error("article: the funds phrasing should be suppressed")
+	}
+	if rels["ror_affiliation"] != org {
+		t.Errorf("article: ror_affiliation = %q, want %q", rels["ror_affiliation"], org)
+	}
+
+	// The org page states the fact from the org's perspective.
+	rels = get(org)
+	if rels["funds"] != article {
+		t.Errorf("org: funds = %q, want %q", rels["funds"], article)
+	}
+	if _, ok := rels["is-funded-by"]; ok {
+		t.Error("org: the is-funded-by phrasing should be suppressed")
+	}
+	if rels["ror_affiliation"] != article {
+		t.Errorf("org: ror_affiliation = %q, want %q (one-directional, kept)", rels["ror_affiliation"], article)
+	}
+}

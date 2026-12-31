@@ -59,6 +59,18 @@ type Dataset struct {
 	Output       string
 }
 
+// Entity is the fulgora entity record aquilo serves for one CROID — e.g. one
+// ROR organization per ROR ID. Name, Country and Status are enriched by
+// aquilo from the vulcanus ror table for ROR entities.
+type Entity struct {
+	Croid    string
+	Source   string
+	EntityID string
+	Name     string
+	Country  string
+	Status   string
+}
+
 // Relationship is one nexus edge involving the queried CROID: the
 // relationship type, the other CROID, and when it was recorded.
 type Relationship struct {
@@ -115,6 +127,29 @@ func (u *Upstreams) Dataset(ctx context.Context, croid string) (*Dataset, error)
 		CollectedAt:  resp.CollectedAt,
 		InitialInput: resp.InitialInput,
 		Output:       resp.Output,
+	}, nil
+}
+
+// Entity fetches the entity record from aquilo (which reads fulgora).
+func (u *Upstreams) Entity(ctx context.Context, croid string) (*Entity, error) {
+	var resp struct {
+		Croid    string `json:"croid"`
+		Source   string `json:"source"`
+		EntityID string `json:"entity_id"`
+		Name     string `json:"name"`
+		Country  string `json:"country"`
+		Status   string `json:"status"`
+	}
+	if err := u.getJSON(ctx, u.aquilo+"/entity/"+url.PathEscape(croid), &resp); err != nil {
+		return nil, err
+	}
+	return &Entity{
+		Croid:    resp.Croid,
+		Source:   resp.Source,
+		EntityID: resp.EntityID,
+		Name:     resp.Name,
+		Country:  resp.Country,
+		Status:   resp.Status,
 	}, nil
 }
 

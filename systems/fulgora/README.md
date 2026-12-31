@@ -21,7 +21,7 @@ internal/source         ->  the Source interface + shared download helper
 internal/source/ror     ->  ROR (Zenodo) source
 internal/source/retractionwatch -> Retraction Watch (GitLab) source
 internal/sources        ->  the registry: add a source here
-internal/collect        ->  the fetch workflow (check, download, process, record, mint CROID, export Parquet)
+internal/collect        ->  the fetch workflow (check, download, process, record, mint CROID + entity CROIDs, export Parquet)
 internal/store          ->  the query/persistence layer
 internal/db             ->  sqlc-generated code (DO NOT EDIT)
 internal/migrate        ->  schema.sql + Apply()
@@ -51,8 +51,9 @@ the latest — is recorded in a SQLite database.
 
 Three tables: `datasets` (one row per collected version, with a `croid` column
 for the minted Crossref Research Object ID), `latest` (one row per source
-pointing at the newest `datasets` row), and `versions` (version tracking).
-See `internal/migrate/schema.sql`.
+pointing at the newest `datasets` row), and `entities` (entity ID → CROID
+mapping for sources that implement `source.EntityIDSource` — e.g. one CROID
+per ROR ID in the ROR dataset). See `internal/migrate/schema.sql`.
 
 ## CLI
 

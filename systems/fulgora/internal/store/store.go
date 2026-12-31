@@ -158,6 +158,44 @@ func (s *Store) UpdateCroid(ctx context.Context, datasetID int64, croid string) 
 	})
 }
 
+// EntityCroids returns the entity identifier → CROID mapping recorded for a
+// source.
+func (s *Store) EntityCroids(ctx context.Context, source string) (map[string]string, error) {
+	rows, err := s.q.ListEntities(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]string, len(rows))
+	for _, r := range rows {
+		m[r.EntityID] = r.Croid
+	}
+	return m, nil
+}
+
+// UpsertEntities inserts or updates the entity identifier → CROID rows for a
+// source in a single transaction.
+func (s *Store) UpsertEntities(ctx context.Context, source string, entities map[string]string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	q := s.q.WithTx(tx)
+	now := time.Now().UTC().Format(time.RFC3339)
+	for id, croid := range entities {
+		if err := q.UpsertEntity(ctx, db.UpsertEntityParams{
+			Source:    source,
+			EntityID:  id,
+			Croid:     croid,
+			CreatedAt: now,
+		}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func rowToDataset(row db.Dataset) Dataset {
 	t, _ := time.Parse(time.RFC3339, row.CollectedAt)
 	d := Dataset{

@@ -1,5 +1,11 @@
 // Package server implements the Nexus HTTP service: it serves relationship
 // data for a given CROID (both incoming and outgoing) as JSON.
+//
+// Reciprocal relationship pairs are stored as two directed edges (e.g.
+// "A is-funded-by B" and "B funds A"). When listing the relationships of one
+// CROID, the incoming phrasing of a pair is suppressed: the outgoing row
+// already states the fact from the queried entity's perspective, and showing
+// both would read as if the queried entity performed the inverse action.
 package server
 
 import (
@@ -100,7 +106,22 @@ func (s *Server) handleCroid(w http.ResponseWriter, r *http.Request) {
 
 // -- helpers -----------------------------------------------------------------
 
+// reciprocalRelationship maps each relationship type to the type stating the
+// same fact from the other side. Types without an entry (e.g.
+// ror_affiliation) are one-directional and never suppressed.
+var reciprocalRelationship = map[string]string{
+	"is-funded-by":    "funds",
+	"funds":           "is-funded-by",
+	"is-retracted-by": "retracts",
+	"retracts":        "is-retracted-by",
+}
+
 func toFlatEntries(croid string, outgoing, incoming []store.Relationship) []relEntry {
+	outKeys := make(map[string]bool, len(outgoing))
+	for _, r := range outgoing {
+		outKeys[r.Target+"\x00"+r.Relationship] = true
+	}
+
 	entries := make([]relEntry, 0, len(outgoing)+len(incoming))
 	for _, r := range outgoing {
 		entries = append(entries, relEntry{
@@ -111,6 +132,11 @@ func toFlatEntries(croid string, outgoing, incoming []store.Relationship) []relE
 		})
 	}
 	for _, r := range incoming {
+		// Drop the incoming phrasing of a reciprocal pair: the outgoing
+		// rows already carry it from this CROID's perspective.
+		if rec, ok := reciprocalRelationship[r.Relationship]; ok && outKeys[r.Source+"\x00"+rec] {
+			continue
+		}
 		entries = append(entries, relEntry{
 			Croid:        croid,
 			Relationship: r.Relationship,

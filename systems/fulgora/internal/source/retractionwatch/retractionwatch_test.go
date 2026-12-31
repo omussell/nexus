@@ -227,6 +227,24 @@ func TestConvertParquetRetractionWatchEmpty(t *testing.T) {
 	}
 }
 
+func TestEntityIDs(t *testing.T) {
+	s := New()
+	// The output is NDJSON keyed by CSV column names. Two records share one
+	// notice DOI (one notice retracted two papers), one record has no
+	// RetractionDOI, and one line does not parse.
+	ndjson := `{"OriginalPaperDOI":"10.1/a","RetractionDOI":"10.9/notice"}` + "\n" +
+		`{"OriginalPaperDOI":"10.1/b","RetractionDOI":"10.9/notice"}` + "\n" +
+		`{"OriginalPaperDOI":"10.1/c","RetractionDOI":""}` + "\n" +
+		`not json` + "\n"
+	ids, err := s.EntityIDs([]byte(ndjson))
+	if err != nil {
+		t.Fatalf("EntityIDs: %v", err)
+	}
+	if len(ids) != 1 || ids[0] != "10.9/notice" {
+		t.Fatalf("ids = %v, want [10.9/notice]", ids)
+	}
+}
+
 // assertRecordMapped checks that the CSV-named keys landed on the right
 // Parquet fields.
 func assertRecordMapped(t *testing.T, rows []RetractionWatchRecord) {

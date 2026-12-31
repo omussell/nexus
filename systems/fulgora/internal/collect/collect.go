@@ -31,7 +31,11 @@
 //     a CROID-named file.
 //
 //  7. CROID — if croidClient is non-nil, mint a CROID for the dataset and
-//     write a CROID-named Parquet file.
+//     write a CROID-named Parquet file. If the source implements
+//     source.EntityIDSource, also mint a CROID for every entity identifier in
+//     the output and record the identifier → CROID mapping in the entities
+//     table (also backfilled on the skip path, so an already-recorded
+//     version gains its entity CROIDs on the next fetch).
 //
 // # Adding a New Source
 //
@@ -165,6 +169,15 @@ func Collect(ctx context.Context, src source.Source, s *store.Store, rawRoot, pa
 
 	// If we already collected this exact version, do not download it again.
 	if rec, err := s.Get(ctx, src.Name(), latest.Version); err == nil {
+		// Backfill entity CROIDs for the recorded output: a version collected
+		// before entity minting existed (or with minting disabled) gains them
+		// on the next fetch. Non-fatal: a missing output file only skips the
+		// backfill.
+		if croidClient != nil {
+			if err := mintEntities(ctx, src, s, croidClient, rec.Output); err != nil {
+				fmt.Fprintf(os.Stderr, "collect: %s: entity croids: %v\n", src.Name(), err)
+			}
+		}
 		return &Result{
 			Source:       rec.Source,
 			Version:      rec.Version,
@@ -244,6 +257,11 @@ func Collect(ctx context.Context, src source.Source, s *store.Store, rawRoot, pa
 				}
 			}
 		}
+
+		// Mint CROIDs for the dataset's entities, if the source exposes them.
+		if err := mintEntities(ctx, src, s, croidClient, outPath); err != nil {
+			return nil, err
+		}
 	}
 
 	return &Result{
@@ -255,6 +273,56 @@ func Collect(ctx context.Context, src source.Source, s *store.Store, rawRoot, pa
 		Croid:        rec.Croid,
 		Skipped:      false,
 	}, nil
+}
+
+// mintEntities mints a CROID for every entity identifier of src's output file
+// and records the identifier → CROID mapping in the store. Sources that do
+// not implement source.EntityIDSource are a no-op. Identifiers already in the
+// entities table are not minted again, so re-runs only mint new ones (the
+// CROID service also dedupes, so this is a bandwidth optimization, not a
+// correctness requirement).
+func mintEntities(ctx context.Context, src source.Source, s *store.Store, croidClient *client.Client, outputPath string) error {
+	es, ok := src.(source.EntityIDSource)
+	if !ok {
+		return nil
+	}
+	data, err := os.ReadFile(outputPath)
+	if err != nil {
+		return fmt.Errorf("read output: %w", err)
+	}
+	ids, err := es.EntityIDs(data)
+	if err != nil {
+		return fmt.Errorf("entity ids: %w", err)
+	}
+	have, err := s.EntityCroids(ctx, src.Name())
+	if err != nil {
+		return fmt.Errorf("entity croids in store: %w", err)
+	}
+
+	fresh := make(map[string]string)
+	minted := 0
+	for _, id := range ids {
+		if _, ok := have[id]; ok {
+			continue
+		}
+		croid, err := croidClient.MintWith(ctx, src.Name(), id)
+		if err != nil {
+			return fmt.Errorf("mint entity croid %s: %w", id, err)
+		}
+		fresh[id] = croid
+		minted++
+		if minted%10000 == 0 {
+			fmt.Fprintf(os.Stderr, "collect: %s: minted %d entity croids\n", src.Name(), minted)
+		}
+	}
+	if minted == 0 {
+		return nil
+	}
+	if err := s.UpsertEntities(ctx, src.Name(), fresh); err != nil {
+		return fmt.Errorf("store entity croids: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "collect: %s: minted %d entity croids\n", src.Name(), minted)
+	return nil
 }
 
 // convertForSource reads the output file at outputPath and converts it to

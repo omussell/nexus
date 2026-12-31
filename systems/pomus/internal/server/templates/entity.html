@@ -1,0 +1,37 @@
+{{define "entity"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{if .Data.Name}}{{.Data.Name}} · {{end}}Entity {{.Croid}} · Pomus</title>
+	<link rel="stylesheet" href="/static/pomus.css">
+	<script src="/static/htmx.js"></script>
+</head>
+<body>
+	{{template "header" .}}
+	<main class="container">
+		<h1>{{if .Data.Name}}{{.Data.Name}}{{else}}Entity{{end}} <code>{{.Croid}}</code></h1>
+
+		<section>
+			<h2>Metadata <small>fulgora</small></h2>
+			<dl>
+				{{with .Data.Source}}<dt>Source</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.EntityID}}
+				<dt>{{if eq $.Data.Source "ror"}}ROR ID{{else if eq $.Data.Source "retractionwatch"}}Retraction DOI{{else}}Entity ID{{end}}</dt>
+				<dd>{{if eq $.Data.Source "ror"}}<a href="{{.}}" rel="noopener">{{.}}</a>{{else if eq $.Data.Source "retractionwatch"}}<a href="https://doi.org/{{.}}" rel="noopener">{{.}}</a>{{else}}<code>{{.}}</code>{{end}}</dd>
+				{{end}}
+				{{with .Data.Country}}<dt>Country</dt><dd>{{.}}</dd>{{end}}
+				{{with .Data.Status}}<dt>Status</dt><dd>{{.}}</dd>{{end}}
+			</dl>
+		</section>
+
+		<section>
+			<h2>Relationships <small>nexus</small></h2>
+			{{template "relationships" .Rels}}
+		</section>
+
+		<p><a href="/">← Back to lookup</a></p>
+	</main>
+	{{template "footer" .}}
+</body>
+</html>{{end}}

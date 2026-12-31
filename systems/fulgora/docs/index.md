@@ -87,8 +87,9 @@ For each requested source, `internal/collect/collect.go` runs:
 
 1. **Check** — `CheckLatest` returns the newest version and download URL.
 2. **Skip if known** — if that `(source, version)` pair is already in the
-   registry, return the recorded paths immediately (no download). This is what
-   makes `fetch` safe to run on a schedule.
+   registry, return the recorded paths immediately (no download), after
+   backfilling any missing entity CROIDs (step 6). This is what makes `fetch`
+   safe to run on a schedule.
 3. **Download** — fetch the raw file into
    `<root>/<source>/initial_input/<source>-<version>_<timestamp><ext>`
    (the timestamp stamp is UTC, e.g. `2025-01-01T00-00-05Z`); on failure the
@@ -100,6 +101,10 @@ For each requested source, `internal/collect/collect.go` runs:
 6. **Mint CROID** — if `--croid-url` is configured, a CROID is minted for the
    dataset via the CROID service, keyed by `dataset:<source>:<version>`.
    The CROID is stored in the `croid` column and logged as part of the result.
+   If the source implements `source.EntityIDSource` (ROR does), a CROID is
+   also minted for every entity ID in the output (keyed `<source>:<entity ID>`)
+   and stored in the `entities` table, so downstream systems can reference
+   individual records — e.g. one CROID per ROR ID.
 7. **Export Parquet** — if `--parquet-dir` is configured, the standardized
    output is converted to Parquet format: a consolidated
    `<root>/<source>/output/<source>-<version>.parquet` is written next to the
@@ -133,7 +138,7 @@ files are written.
 ### The registry
 
 All records live in a SQLite database (default file `fulgora.db`, pure Go
-driver `modernc.org/sqlite`, WAL mode, single writer connection). Two tables
+driver `modernc.org/sqlite`, WAL mode, single writer connection). Three tables
 (defined in `internal/migrate/schema.sql`, applied idempotently on startup):
 
 * `datasets` — one row per collected version of a source: `source`, `version`,
@@ -143,6 +148,10 @@ driver `modernc.org/sqlite`, WAL mode, single writer connection). Two tables
   once.
 * `latest` — one row per source, pointing (via `dataset_id`) at the most recent
   `datasets` row.
+* `entities` — one row per dataset record identifier that has a minted CROID:
+  `source`, `entity_id` (e.g. a ROR ID), `croid`, `created_at`.
+  `PRIMARY KEY (source, entity_id)`; written by the collector for sources that
+  implement `source.EntityIDSource`.
 
 Persistence queries are written in SQL under `db/queries/` and compiled by
 `sqlc` into `internal/db/` (package `db`, generated — do not edit).
