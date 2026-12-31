@@ -497,8 +497,8 @@ type MemberHit struct {
 
 // SearchMembers returns the members matching q, most records first: q
 // matches a member id exactly, or a member name or DOI prefix
-// case-insensitively. An empty q returns the members with the most records.
-// limit caps the number of hits.
+// case-insensitively. LIKE wildcards in q match literally. An empty q
+// returns the members with the most records. limit caps the number of hits.
 func (s *Store) SearchMembers(ctx context.Context, q string, limit int) ([]MemberHit, error) {
 	query := `
 		SELECT pt.member_id, COALESCE(m.name, ''), SUM(pt.records)
@@ -507,8 +507,8 @@ func (s *Store) SearchMembers(ctx context.Context, q string, limit int) ([]Membe
 		WHERE pt.period = 'all'`
 	var args []any
 	if q != "" {
-		query += ` AND (CAST(pt.member_id AS TEXT) = ? OR m.name LIKE ? OR m.prefixes LIKE ?)`
-		like := "%" + q + "%"
+		query += ` AND (CAST(pt.member_id AS TEXT) = ? OR m.name LIKE ? ESCAPE '\' OR m.prefixes LIKE ? ESCAPE '\')`
+		like := "%" + escapeLike(q) + "%"
 		args = append(args, q, like, like)
 	}
 	query += ` GROUP BY pt.member_id, m.name ORDER BY SUM(pt.records) DESC, pt.member_id LIMIT ?`
@@ -529,6 +529,16 @@ func (s *Store) SearchMembers(ctx context.Context, q string, limit int) ([]Membe
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// escapeLike escapes the characters that are special to a SQL LIKE pattern
+// so that a search term matches literally. The backslash is escaped first
+// because it is the escape character itself.
+func escapeLike(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	s = strings.ReplaceAll(s, `_`, `\_`)
+	return s
 }
 
 // TypeCount is the record count of one work type in one period.
@@ -559,8 +569,8 @@ type MemberReport struct {
 	Name     string
 	Location string
 	Prefixes []string
-	Counts   map[string]int64                       // period → records
-	Types    map[string][]TypeCount                 // period → types
+	Counts   map[string]int64       // period → records
+	Types    map[string][]TypeCount // period → types
 	Years    []YearCount
 	Coverage map[string]map[string][]CoverageScore // period → type → elements
 }

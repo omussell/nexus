@@ -131,14 +131,14 @@ type coverageView struct {
 
 // memberReportView is one member's participation report.
 type memberReportView struct {
-	ID       int64                                 `json:"id"`
-	Name     string                                `json:"name"`
-	Location string                                `json:"location,omitempty"`
-	Prefixes []string                              `json:"prefixes,omitempty"`
-	Counts   map[string]int64                      `json:"counts"`
-	Types    map[string][]typeCountView            `json:"types"`
-	Years    []yearCountView                       `json:"years"`
-	Coverage map[string]map[string][]coverageView  `json:"coverage"`
+	ID       int64                                `json:"id"`
+	Name     string                               `json:"name"`
+	Location string                               `json:"location,omitempty"`
+	Prefixes []string                             `json:"prefixes,omitempty"`
+	Counts   map[string]int64                     `json:"counts"`
+	Types    map[string][]typeCountView           `json:"types"`
+	Years    []yearCountView                      `json:"years"`
+	Coverage map[string]map[string][]coverageView `json:"coverage"`
 }
 
 // handleMembers serves the participation member search: ?q= matches ids,

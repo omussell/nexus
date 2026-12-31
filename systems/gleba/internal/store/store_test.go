@@ -409,6 +409,41 @@ func TestSearchMembers(t *testing.T) {
 	}
 }
 
+// TestSearchMembersWildcards checks that LIKE metacharacters in the query
+// match literally instead of acting as wildcards.
+func TestSearchMembersWildcards(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+
+	recs := []vulcanus.ParticipationRecord{
+		{Member: 1, Type: "journal-article", Year: 2024},
+		{Member: 2, Type: "journal-article", Year: 2024},
+	}
+	runID, err := st.BeginRun(ctx, "participation", "fp1")
+	if err != nil {
+		t.Fatalf("begin run: %v", err)
+	}
+	if err := st.ReplaceParticipation(ctx, runID, recs, 2026); err != nil {
+		t.Fatalf("replace participation: %v", err)
+	}
+	if err := st.ReplaceMembers(ctx, []vulcanus.Member{
+		{ID: 1, Name: "Plain Press", Location: "", Prefixes: "10.1"},
+		{ID: 2, Name: `100%_off`, Location: "", Prefixes: "10.2"},
+	}); err != nil {
+		t.Fatalf("replace members: %v", err)
+	}
+
+	for _, q := range []string{"%", "_", `100%_off`} {
+		hits, err := st.SearchMembers(ctx, q, 10)
+		if err != nil {
+			t.Fatalf("search %q: %v", q, err)
+		}
+		if len(hits) != 1 || hits[0].ID != 2 {
+			t.Errorf("search %q hits = %+v, want only member 2", q, hits)
+		}
+	}
+}
+
 func TestMemberReport(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
